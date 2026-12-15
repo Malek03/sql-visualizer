@@ -1,26 +1,27 @@
 :root {
-  --bg-app: #070d19;
-  --bg-surface: #0d1628;
-  --bg-alt: #0a1222;
-  --bg-card: #111d35;
-  --bg-elevated: #172747;
-  --bg-code: #080f1e;
-  --bg-nav: rgba(7, 13, 25, 0.82);
+  /* Modern Dark Dev Palette */
+  --bg-app: #0F172A;
+  --bg-surface: #1E293B;
+  --bg-alt: #0B1222;
+  --bg-card: #1E293B;
+  --bg-elevated: #283548;
+  --bg-code: #0F172A;
+  --bg-nav: rgba(15, 23, 42, 0.86);
 
-  --border-subtle: rgba(56, 189, 248, 0.14);
-  --border-strong: rgba(56, 189, 248, 0.32);
-  --shadow-card: 0 12px 34px rgba(0, 0, 0, 0.34);
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(56, 189, 248, 0.35);
+  --shadow-card: 0 12px 34px rgba(2, 6, 23, 0.42);
 
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-heading: #ffffff;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-heading: #F8FAFC;
 
-  --sql-primary: #0ea5e9;
-  --sql-deep: #2563eb;
-  --accent: #38bdf8;
-  --emerald: #10b981;
-  --amber: #f59e0b;
-  --violet: #a78bfa;
+  --sql-primary: #38BDF8;
+  --sql-deep: #0284C7;
+  --accent: #38BDF8;
+  --emerald: #10B981;
+  --amber: #F59E0B;
+  --violet: #A78BFA;
 
   --font-ui: 'Cairo', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', Consolas, monospace;
@@ -187,9 +188,9 @@ a {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--sql-primary), var(--sql-deep));
-  color: #fff;
-  box-shadow: 0 4px 16px rgba(14, 165, 233, 0.3);
+  background: linear-gradient(135deg, #38BDF8, #0284C7);
+  color: #0F172A;
+  box-shadow: 0 4px 16px rgba(56, 189, 248, 0.3);
 }
 .btn-primary:hover {
   transform: translateY(-2px);

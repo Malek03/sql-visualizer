@@ -24,7 +24,6 @@
   const btnClear = document.getElementById('btnClear');
   const btnThemeToggle = document.getElementById('btnThemeToggle');
   const themeIcon = document.getElementById('themeIcon');
-  const themeLabel = document.getElementById('themeLabel');
 
   // Track previously rendered columns/rows so only new items animate
   let prevSnapshot = new Map();
@@ -635,7 +634,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     }
     isDemoRunning = false;
     btnAutoDemo.classList.remove('running');
-    btnAutoDemo.innerHTML = `<span class="material-symbols-rounded btn-icon">play_arrow</span><span>عرض تفاعلي تلقائي</span>`;
+    btnAutoDemo.innerHTML = `<span class="material-symbols-rounded btn-icon">play_arrow</span><span>عرض تلقائي</span>`;
   }
 
   // Step-by-step live typing demo showing Create Table -> Col by Col -> Insert -> Select
@@ -804,11 +803,11 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     if (isLight) {
       document.documentElement.setAttribute('data-theme', 'light');
       themeIcon.textContent = 'dark_mode';
-      themeLabel.textContent = 'الوضع الداكن';
+      btnThemeToggle.title = 'التبديل إلى الوضع الداكن';
     } else {
       document.documentElement.removeAttribute('data-theme');
       themeIcon.textContent = 'light_mode';
-      themeLabel.textContent = 'الوضع الفاتح';
+      btnThemeToggle.title = 'التبديل إلى الوضع الفاتح';
     }
     try {
       localStorage.setItem('sql-studio-theme', theme);

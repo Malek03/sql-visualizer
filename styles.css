@@ -1,55 +1,55 @@
 :root {
-  /* SQL Dark Identity (PostgreSQL / Data Studio Navy & Cyan-Blue) */
-  --bg-app: #070d19;
-  --bg-panel: #0d1628;
-  --bg-pane-header: rgba(13, 22, 40, 0.92);
-  --bg-card: #111d35;
-  --bg-card-header: linear-gradient(90deg, rgba(22, 38, 68, 0.95), rgba(17, 29, 53, 0.95));
-  --bg-elevated: #172747;
-  --bg-elevated-hover: #1e3259;
-  --bg-input: #080f1e;
-  --bg-gutter: rgba(7, 13, 25, 0.8);
-  --bg-th: rgba(8, 15, 30, 0.72);
-  --bg-row-hover: rgba(56, 189, 248, 0.05);
-  --bg-code-pill: rgba(8, 13, 26, 0.68);
+  /* Modern Dark Dev Palette (VS Code / Postgres Inspired) */
+  --bg-app: #0F172A;
+  --bg-panel: #1E293B;
+  --bg-pane-header: rgba(30, 41, 59, 0.96);
+  --bg-card: #1E293B;
+  --bg-card-header: linear-gradient(90deg, #253349, #1E293B);
+  --bg-elevated: #283548;
+  --bg-elevated-hover: #334155;
+  --bg-input: #1E293B;
+  --bg-gutter: #162032;
+  --bg-th: #162032;
+  --bg-row-hover: rgba(56, 189, 248, 0.06);
+  --bg-code-pill: #0F172A;
 
-  --border-subtle: rgba(56, 189, 248, 0.14);
-  --border-strong: rgba(56, 189, 248, 0.3);
-  --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --border-subtle: rgba(148, 163, 184, 0.16);
+  --border-strong: rgba(56, 189, 248, 0.35);
+  --card-shadow: 0 10px 30px rgba(2, 6, 23, 0.45);
 
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --text-heading: #ffffff;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --text-heading: #F8FAFC;
 
-  /* SQL Brand Colors */
-  --sql-primary: #0ea5e9;
-  --sql-deep: #2563eb;
-  --accent: #38bdf8;
+  /* Brand & Action Colors */
+  --sql-primary: #38BDF8;
+  --sql-deep: #0284C7;
+  --accent: #38BDF8;
   --accent-glow: rgba(56, 189, 248, 0.28);
-  --emerald: #10b981;
-  --amber: #f59e0b;
-  --rose: #f43f5e;
-  --violet: #a78bfa;
-  --cyan: #22d3ee;
+  --emerald: #10B981;
+  --amber: #F59E0B;
+  --rose: #F43F5E;
+  --violet: #A78BFA;
+  --cyan: #22D3EE;
 
-  /* Syntax Highlighting (Dark) */
-  --tok-kw: #38bdf8;
-  --tok-fn: #f472b6;
-  --tok-type: #a78bfa;
-  --tok-constraint: #fbbf24;
-  --tok-str: #34d399;
-  --tok-num: #fb7185;
-  --tok-comment: #64748b;
-  --tok-op: #22d3ee;
+  /* Syntax Highlighting (Modern Dark Dev) */
+  --tok-kw: #38BDF8;
+  --tok-fn: #F472B6;
+  --tok-type: #A78BFA;
+  --tok-constraint: #FBBF24;
+  --tok-str: #10B981;
+  --tok-num: #FB7185;
+  --tok-comment: #64748B;
+  --tok-op: #22D3EE;
   --ghost-color: rgba(148, 163, 184, 0.45);
 
   /* Select Row Highlight */
   --row-matched-bg: linear-gradient(90deg, rgba(245, 158, 11, 0.22), rgba(251, 191, 36, 0.12));
-  --row-matched-text: #fef3c7;
+  --row-matched-text: #FEF3C7;
   --cell-selected-bg: rgba(245, 158, 11, 0.18);
-  --cell-selected-text: #ffffff;
-  --select-banner-text: #fcd34d;
+  --cell-selected-text: #F8FAFC;
+  --select-banner-text: #FCD34D;
 
   --font-ui: 'Cairo', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
@@ -206,7 +206,40 @@ body {
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+}
+
+.topbar-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--border-subtle);
+  margin: 0 2px;
+}
+
+.btn-icon-only {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.18s ease;
+}
+
+.btn-icon-only:hover {
+  color: var(--accent);
+  border-color: var(--border-strong);
+  background: var(--bg-elevated-hover);
+}
+
+.btn-icon-only.btn-danger-icon:hover {
+  color: var(--rose);
+  border-color: rgba(244, 63, 94, 0.4);
+  background: rgba(244, 63, 94, 0.1);
 }
 
 .live-indicator {
@@ -260,9 +293,9 @@ body {
 }
 
 .btn-accent {
-  background: linear-gradient(135deg, #0284c7, #2563eb);
+  background: linear-gradient(135deg, #10B981, #059669);
   color: #fff;
-  box-shadow: 0 2px 12px rgba(37, 99, 235, 0.32);
+  box-shadow: 0 2px 12px rgba(16, 185, 129, 0.32);
 }
 .btn-accent:hover {
   filter: brightness(1.1);

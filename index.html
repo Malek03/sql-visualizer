@@ -30,30 +30,15 @@
     </div>
 
     <div class="topbar-actions">
-      <a href="home.html" class="btn btn-secondary" title="العودة إلى الصفحة الرئيسية">
-        <span class="material-symbols-rounded">home</span>
-        <span>الرئيسية</span>
-      </a>
-
-      <div class="live-indicator" id="liveIndicator" title="يتم تحديث الرسم الصوري مباشرة أثناء الكتابة">
-        <span class="pulse-dot"></span>
-        <span>بناء مباشر</span>
-      </div>
-
-      <button class="btn btn-secondary theme-toggle" id="btnThemeToggle" title="تبديل الوضع الليلي / النهاري">
-        <span class="material-symbols-rounded" id="themeIcon">light_mode</span>
-        <span id="themeLabel">الوضع الفاتح</span>
-      </button>
-
       <button class="btn btn-accent" id="btnAutoDemo" title="شاهد كيف يُبنى الجدول عموداً بعمود وصفاً بصف">
         <span class="material-symbols-rounded btn-icon">play_arrow</span>
-        <span>عرض تفاعلي تلقائي</span>
+        <span>عرض تلقائي</span>
       </button>
 
       <div class="dropdown">
         <button class="btn btn-secondary" id="btnLoadPreset">
           <span class="material-symbols-rounded">dataset</span>
-          <span>أمثلة جاهزة</span>
+          <span>أمثلة</span>
           <span class="material-symbols-rounded caret">expand_more</span>
         </button>
         <div class="dropdown-menu" id="presetMenu">
@@ -72,9 +57,19 @@
         </div>
       </div>
 
-      <button class="btn btn-ghost" id="btnClear" title="مسح المحرر">
-        <span>مسح</span>
+      <div class="topbar-divider" aria-hidden="true"></div>
+
+      <button class="btn-icon-only" id="btnThemeToggle" title="تبديل الوضع الداكن / الفاتح" aria-label="تبديل الوضع">
+        <span class="material-symbols-rounded" id="themeIcon">light_mode</span>
       </button>
+
+      <button class="btn-icon-only btn-danger-icon" id="btnClear" title="مسح المحرر" aria-label="مسح المحرر">
+        <span class="material-symbols-rounded">delete_sweep</span>
+      </button>
+
+      <a href="home.html" class="btn-icon-only" title="الصفحة الرئيسية" aria-label="الصفحة الرئيسية">
+        <span class="material-symbols-rounded">home</span>
+      </a>
     </div>
   </header>
 
