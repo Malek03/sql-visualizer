@@ -30,9 +30,40 @@
   let demoTimer = null;
   let isDemoRunning = false;
   let currentSuggestion = '';
-  let lastEvaluatedState = { tables: [], activeSelect: null, lastAction: null };
+  let lastEvaluatedState = { databases: [], activeDbName: null, tables: [], activeSelect: null, lastAction: null };
 
   const PRESETS = {
+    university: `-- 1. إنشاء قاعدة البيانات وتفعيلها
+CREATE DATABASE university_db;
+USE university_db;
+
+-- 2. إنشاء جدول الأقسام (الجدول الأب)
+CREATE TABLE departments (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  dept_name VARCHAR(60) NOT NULL UNIQUE
+);
+
+-- 3. إنشاء جدول الطلاب وربطه بجدول الأقسام (سهم العلاقة)
+CREATE TABLE students (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(60) NOT NULL,
+  dept_id INT REFERENCES departments(id),
+  grade INT DEFAULT 0
+);
+
+-- 4. إدراج البيانات في الجدولين
+INSERT INTO departments (dept_name) VALUES
+  ('علوم الحاسوب'),
+  ('الذكاء الاصطناعي');
+
+INSERT INTO students (name, dept_id, grade) VALUES
+  ('أحمد علي', 1, 95),
+  ('سارة حسن', 2, 88),
+  ('عمر خالد', 2, 92);
+
+-- 5. استعلام يضيء الصفوف المطابقة
+SELECT * FROM students WHERE grade >= 90;`,
+
     students: `-- 1. إنشاء جدول الطلاب عموداً بعد عمود مع الخصائص
 CREATE TABLE students (
   id INT PRIMARY KEY AUTO_INCREMENT,
@@ -73,6 +104,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
   };
 
   const SNIPPETS = {
+    database: `\nCREATE DATABASE school_db;\nUSE school_db;\n`,
     create: `\nCREATE TABLE new_table (\n  id INT PRIMARY KEY AUTO_INCREMENT,\n  name VARCHAR(50) NOT NULL\n);\n`,
     insert: `\nINSERT INTO students (name, email, grade) VALUES ('نور الهدى', 'noor@college.edu', 97);\n`,
     select: `\nSELECT * FROM students WHERE grade >= 90;\n`
@@ -106,7 +138,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
   const SQL_FUNCTION_NAMES_RE = /\b(?:COUNT|SUM|AVG|MIN|MAX|CONCAT|UPPER|UCASE|LOWER|LCASE|LENGTH|CHAR_LENGTH|LEN|SUBSTRING|SUBSTR|TRIM|LTRIM|RTRIM|REPLACE|LEFT|RIGHT|REVERSE|INSTR|LPAD|RPAD|ROUND|CEIL|CEILING|FLOOR|ABS|MOD|POWER|POW|SQRT|RAND|TRUNCATE|SIGN|NOW|CURRENT_DATE|CURRENT_TIME|CURRENT_TIMESTAMP|CURDATE|CURTIME|DATE|YEAR|MONTH|DAY|HOUR|MINUTE|SECOND|DATEDIFF|DATE_ADD|DATE_SUB|DATE_FORMAT|EXTRACT|COALESCE|IFNULL|NULLIF|IF|CAST|CONVERT|ROW_NUMBER|RANK|DENSE_RANK|LAG|LEAD|FIRST_VALUE|LAST_VALUE)\b/i;
 
   function highlightSQL(code) {
-    const tokenRegex = /(--[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'])*'|"(?:\\.|[^"])*"|\b(?:CREATE|TABLE|IF|NOT|EXISTS|ALTER|ADD|DROP|COLUMN|INSERT|INTO|VALUES|SELECT|FROM|WHERE|AND|OR|IN|LIKE|IS|BETWEEN|ORDER|BY|ASC|DESC|LIMIT|UPDATE|SET|DELETE|AS|CASE|WHEN|THEN|ELSE|END|OVER|PARTITION|GROUP|HAVING|DISTINCT|JOIN|LEFT|RIGHT|INNER|OUTER|ON)\b|\b(?:COUNT|SUM|AVG|MIN|MAX|CONCAT|UPPER|UCASE|LOWER|LCASE|LENGTH|CHAR_LENGTH|LEN|SUBSTRING|SUBSTR|TRIM|LTRIM|RTRIM|REPLACE|LEFT|RIGHT|REVERSE|INSTR|LPAD|RPAD|ROUND|CEIL|CEILING|FLOOR|ABS|MOD|POWER|POW|SQRT|RAND|TRUNCATE|SIGN|NOW|CURRENT_DATE|CURRENT_TIME|CURRENT_TIMESTAMP|CURDATE|CURTIME|DATE|YEAR|MONTH|DAY|HOUR|MINUTE|SECOND|DATEDIFF|DATE_ADD|DATE_SUB|DATE_FORMAT|EXTRACT|COALESCE|IFNULL|NULLIF|CAST|CONVERT|ROW_NUMBER|RANK|DENSE_RANK|LAG|LEAD|FIRST_VALUE|LAST_VALUE)\b|\b(?:PRIMARY|KEY|NULL|UNIQUE|AUTO_INCREMENT|AUTOINCREMENT|DEFAULT|REFERENCES|CHECK|SERIAL)\b|\b(?:INT|INTEGER|BIGINT|SMALLINT|TINYINT|VARCHAR|CHAR|NVARCHAR|TEXT|STRING|DECIMAL|NUMERIC|FLOAT|DOUBLE|REAL|BOOLEAN|BOOL|BIT|DATE|DATETIME|TIMESTAMP|TIME|YEAR|JSON|BLOB)\b|\b\d+(?:\.\d+)?\b|[=<>!]+|\*)/gi;
+    const tokenRegex = /(--[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'])*'|"(?:\\.|[^"])*"|\b(?:CREATE|DATABASE|USE|TABLE|IF|NOT|EXISTS|ALTER|ADD|DROP|COLUMN|INSERT|INTO|VALUES|SELECT|FROM|WHERE|AND|OR|IN|LIKE|IS|BETWEEN|ORDER|BY|ASC|DESC|LIMIT|UPDATE|SET|DELETE|AS|CASE|WHEN|THEN|ELSE|END|OVER|PARTITION|GROUP|HAVING|DISTINCT|JOIN|LEFT|RIGHT|INNER|OUTER|ON)\b|\b(?:COUNT|SUM|AVG|MIN|MAX|CONCAT|UPPER|UCASE|LOWER|LCASE|LENGTH|CHAR_LENGTH|LEN|SUBSTRING|SUBSTR|TRIM|LTRIM|RTRIM|REPLACE|LEFT|RIGHT|REVERSE|INSTR|LPAD|RPAD|ROUND|CEIL|CEILING|FLOOR|ABS|MOD|POWER|POW|SQRT|RAND|TRUNCATE|SIGN|NOW|CURRENT_DATE|CURRENT_TIME|CURRENT_TIMESTAMP|CURDATE|CURTIME|DATE|YEAR|MONTH|DAY|HOUR|MINUTE|SECOND|DATEDIFF|DATE_ADD|DATE_SUB|DATE_FORMAT|EXTRACT|COALESCE|IFNULL|NULLIF|CAST|CONVERT|ROW_NUMBER|RANK|DENSE_RANK|LAG|LEAD|FIRST_VALUE|LAST_VALUE)\b|\b(?:PRIMARY|FOREIGN|KEY|NULL|UNIQUE|AUTO_INCREMENT|AUTOINCREMENT|DEFAULT|REFERENCES|CONSTRAINT|CASCADE|RESTRICT|CHECK|SERIAL)\b|\b(?:INT|INTEGER|BIGINT|SMALLINT|TINYINT|VARCHAR|CHAR|NVARCHAR|TEXT|STRING|DECIMAL|NUMERIC|FLOAT|DOUBLE|REAL|BOOLEAN|BOOL|BIT|DATE|DATETIME|TIMESTAMP|TIME|YEAR|JSON|BLOB)\b|\b\d+(?:\.\d+)?\b|[=<>!]+|\*)/gi;
 
     let result = '';
     let lastIndex = 0;
@@ -122,7 +154,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
         result += `<span class="tok-str">${escapeHtml(tok)}</span>`;
       } else if (/^\d/.test(tok)) {
         result += `<span class="tok-num">${escapeHtml(tok)}</span>`;
-      } else if (/^(PRIMARY|KEY|NULL|UNIQUE|AUTO_INCREMENT|AUTOINCREMENT|DEFAULT|REFERENCES|CHECK|SERIAL)$/i.test(tok)) {
+      } else if (/^(PRIMARY|FOREIGN|KEY|NULL|UNIQUE|AUTO_INCREMENT|AUTOINCREMENT|DEFAULT|REFERENCES|CONSTRAINT|CASCADE|RESTRICT|CHECK|SERIAL)$/i.test(tok)) {
         result += `<span class="tok-constraint">${escapeHtml(tok)}</span>`;
       } else if (SQL_FUNCTION_NAMES_RE.test(tok)) {
         result += `<span class="tok-fn">${escapeHtml(tok)}</span>`;
@@ -186,10 +218,14 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
   }
 
   const SQL_COMPLETIONS = [
+    'CREATE DATABASE ',
+    'USE ',
+    'DROP DATABASE ',
     'CREATE TABLE ',
     'INSERT INTO ',
     'SELECT * FROM ',
     'PRIMARY KEY',
+    'FOREIGN KEY (',
     'AUTO_INCREMENT',
     'NOT NULL',
     'UNIQUE',
@@ -238,6 +274,23 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
 
     // 1. Context-aware completions after space
     if (/\s$/.test(activeStmt)) {
+      // After CREATE DATABASE (space)
+      if (/^CREATE\s+DATABASE\s+$/i.test(trimmedStmt)) {
+        return 'school_db;\nUSE school_db;';
+      }
+
+      // After USE (space)
+      if (/^USE\s+$/i.test(trimmedStmt)) {
+        const dbs = ((state && state.databases) || []).filter((d) => d.isExplicit);
+        if (dbs.length > 0) return `${dbs[dbs.length - 1].name};`;
+      }
+
+      // After REFERENCES (space)
+      if (/\bREFERENCES\s+$/i.test(trimmedStmt) && lastTable) {
+        const pkCol = lastTable.columns.find((c) => c.constraints.pk) || lastTable.columns[0];
+        if (pkCol) return `${lastTable.name}(${pkCol.name})`;
+      }
+
       // After CREATE TABLE <name> (space, no paren yet)
       if (/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\w\u0600-\u06FF]+\s+$/i.test(trimmedStmt)) {
         return '(\n  id INT PRIMARY KEY AUTO_INCREMENT,\n  name VARCHAR(50) NOT NULL\n);';
@@ -373,13 +426,300 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     return { text: String(val), isNull: false };
   }
 
+  function buildTableCard(table, db, prevColSet, prev, activeSelect) {
+    const isSelectTarget =
+      activeSelect &&
+      activeSelect.tableName.toLowerCase() === table.name.toLowerCase() &&
+      (!activeSelect.dbName || !db.isExplicit || activeSelect.dbName.toLowerCase() === db.name.toLowerCase());
+    const selectAllCols =
+      isSelectTarget && activeSelect.selectedColumns.includes('*');
+    const selectedColSet = isSelectTarget && !selectAllCols
+      ? new Set(activeSelect.selectedColumns.map((c) => c.toLowerCase()))
+      : null;
+
+    const card = document.createElement('article');
+    card.className = 'table-card';
+    card.dataset.tableKey = table.name.toLowerCase();
+    if (table.status === 'building' || table.status === 'empty') {
+      card.classList.add('building');
+    }
+    if (isSelectTarget) {
+      card.classList.add('select-active');
+    }
+
+    const header = document.createElement('div');
+    header.className = 'table-card-header';
+
+    const statusMap = {
+      empty: { label: 'جدول فارغ (بانتظار الأعمدة)', cls: 'empty-tbl' },
+      building: { label: 'جاري تعريف الأعمدة...', cls: 'building' },
+      ready: { label: 'جدول جاهز', cls: 'ready' }
+    };
+    const st = statusMap[table.status] || statusMap.ready;
+
+    header.innerHTML = `
+      <div class="table-identity">
+        <div class="table-icon"><span class="material-symbols-rounded">table_chart</span></div>
+        <span class="table-name">${escapeHtml(table.name)}</span>
+        <span class="table-status-pill ${st.cls}">${st.label}</span>
+      </div>
+      <div class="table-meta">
+        <span>${table.columns.length} أعمدة</span>
+        <span>•</span>
+        <span>${table.rows.length} صفوف</span>
+      </div>
+    `;
+    card.appendChild(header);
+
+    if (table.columns.length === 0) {
+      const bp = document.createElement('div');
+      bp.className = 'empty-table-blueprint';
+      bp.innerHTML = `تم إنشاء جدول <strong>${escapeHtml(table.name)}</strong> فارغاً — أضف أول عمود داخل الأقواس <code>( ... )</code> ليظهر هنا فوراً.`;
+      card.appendChild(bp);
+      return card;
+    }
+
+    const scrollWrap = document.createElement('div');
+    scrollWrap.className = 'visual-table-scroll';
+
+    const tbl = document.createElement('table');
+    tbl.className = 'visual-table';
+
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+
+    table.columns.forEach((col) => {
+      const th = document.createElement('th');
+      th.dataset.colKey = col.name.toLowerCase();
+      if (!prevColSet.has(col.name.toLowerCase())) {
+        th.classList.add('col-new');
+      }
+      const isColSelected =
+        isSelectTarget &&
+        (selectAllCols || (selectedColSet && selectedColSet.has(col.name.toLowerCase())));
+      if (isColSelected && !selectAllCols) {
+        th.classList.add('col-selected');
+      }
+
+      let badgesHtml = '';
+      if (col.constraints.pk) badgesHtml += `<span class="attr-badge pk" title="PRIMARY KEY"><span class="material-symbols-rounded badge-ico">key</span> PK</span>`;
+      if (col.constraints.autoIncrement) badgesHtml += `<span class="attr-badge" title="AUTO_INCREMENT"><span class="material-symbols-rounded badge-ico">exposure_plus_1</span> AI</span>`;
+      if (col.constraints.notNull) badgesHtml += `<span class="attr-badge" title="NOT NULL"><span class="material-symbols-rounded badge-ico">emergency</span> NN</span>`;
+      if (col.constraints.unique) badgesHtml += `<span class="attr-badge" title="UNIQUE"><span class="material-symbols-rounded badge-ico">fingerprint</span> UQ</span>`;
+      if (col.constraints.defaultValue !== undefined) {
+        badgesHtml += `<span class="attr-badge" title="DEFAULT"><span class="material-symbols-rounded badge-ico">push_pin</span> DEF: ${escapeHtml(String(col.constraints.defaultValue))}</span>`;
+      }
+      if (col.constraints.fk) {
+        const fkText = typeof col.constraints.fk === 'string'
+          ? col.constraints.fk
+          : `${col.constraints.fk.table}.${col.constraints.fk.column}`;
+        badgesHtml += `<span class="attr-badge fk" title="FOREIGN KEY"><span class="material-symbols-rounded badge-ico">link</span> FK → ${escapeHtml(fkText)}</span>`;
+      }
+
+      th.innerHTML = `
+        <div class="col-header-top">
+          <span class="col-name">${escapeHtml(col.name)}</span>
+          <span class="col-type">${escapeHtml(col.type)}</span>
+        </div>
+        <div class="col-badges">${badgesHtml}</div>
+      `;
+      headRow.appendChild(th);
+    });
+
+    thead.appendChild(headRow);
+    tbl.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    table.rows.forEach((row, rIdx) => {
+      const tr = document.createElement('tr');
+      if (rIdx >= prev.rowCount) {
+        tr.classList.add('row-new');
+      }
+
+      if (isSelectTarget) {
+        if (activeSelect.matchedRowIndices.has(rIdx)) {
+          tr.classList.add('row-matched');
+        } else {
+          tr.classList.add('row-dimmed');
+        }
+      }
+
+      table.columns.forEach((col) => {
+        const td = document.createElement('td');
+        const formatted = formatCellValue(row[col.name]);
+        td.textContent = formatted.text;
+        if (formatted.isNull) td.classList.add('null-val');
+
+        if (
+          isSelectTarget &&
+          activeSelect.matchedRowIndices.has(rIdx) &&
+          !selectAllCols &&
+          selectedColSet &&
+          selectedColSet.has(col.name.toLowerCase())
+        ) {
+          td.classList.add('cell-selected');
+        }
+        tr.appendChild(td);
+      });
+
+      tbody.appendChild(tr);
+    });
+
+    tbl.appendChild(tbody);
+    scrollWrap.appendChild(tbl);
+    card.appendChild(scrollWrap);
+
+    if (table.rows.length === 0) {
+      const noRows = document.createElement('div');
+      noRows.className = 'no-rows-msg';
+      noRows.textContent = 'لا توجد صفوف بعد — استخدم INSERT INTO لإدراج البيانات';
+      card.appendChild(noRows);
+    }
+
+    return card;
+  }
+
+  function drawStageArrows(stage, stageIndex) {
+    const svg = stage.querySelector('.relations-svg');
+    const relations = stage._relations || [];
+    if (!svg) return;
+
+    if (relations.length === 0) {
+      svg.innerHTML = '';
+      return;
+    }
+
+    const stageRect = stage.getBoundingClientRect();
+    if (stageRect.width === 0 || stageRect.height === 0) return;
+
+    const arrowId = `rel-arrow-${stageIndex}`;
+    const arrowErrId = `rel-arrow-err-${stageIndex}`;
+
+    let svgContent = `
+      <defs>
+        <marker id="${arrowId}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="var(--violet)" />
+        </marker>
+        <marker id="${arrowErrId}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="var(--rose)" />
+        </marker>
+      </defs>
+    `;
+
+    relations.forEach((rel, idx) => {
+      const fromCard = stage.querySelector(`[data-table-key="${CSS.escape(rel.fromTable.toLowerCase())}"]`);
+      const toCard = stage.querySelector(`[data-table-key="${CSS.escape(rel.toTable.toLowerCase())}"]`);
+      if (!fromCard || !toCard) return;
+
+      const fromRectRaw = fromCard.getBoundingClientRect();
+      const toRectRaw = toCard.getBoundingClientRect();
+
+      const fromRect = {
+        left: fromRectRaw.left - stageRect.left,
+        right: fromRectRaw.right - stageRect.left,
+        top: fromRectRaw.top - stageRect.top,
+        bottom: fromRectRaw.bottom - stageRect.top
+      };
+      const toRect = {
+        left: toRectRaw.left - stageRect.left,
+        right: toRectRaw.right - stageRect.left,
+        top: toRectRaw.top - stageRect.top,
+        bottom: toRectRaw.bottom - stageRect.top
+      };
+
+      const fromTh = fromCard.querySelector(`[data-col-key="${CSS.escape(rel.fromCol.toLowerCase())}"]`);
+      const toTh = toCard.querySelector(`[data-col-key="${CSS.escape(rel.toCol.toLowerCase())}"]`);
+
+      const fromHeaderRect = fromTh ? fromTh.getBoundingClientRect() : fromRectRaw;
+      const toHeaderRect = toTh ? toTh.getBoundingClientRect() : toRectRaw;
+
+      const y1 = (fromHeaderRect.top + fromHeaderRect.height / 2) - stageRect.top;
+      const y2 = (toHeaderRect.top + toHeaderRect.height / 2) - stageRect.top;
+
+      let x1, x2, cx1, cx2;
+      const laneOffset = 26 + (idx % 4) * 16;
+
+      if (fromCard === toCard) {
+        x1 = fromRect.left;
+        x2 = toRect.left;
+        cx1 = x1 - 46 - (idx % 3) * 14;
+        cx2 = x2 - 46 - (idx % 3) * 14;
+      } else if (fromRect.right + 14 < toRect.left) {
+        x1 = fromRect.right;
+        x2 = toRect.left;
+        const spread = Math.max(36, (x2 - x1) * 0.55);
+        cx1 = x1 + spread;
+        cx2 = x2 - spread;
+      } else if (toRect.right + 14 < fromRect.left) {
+        x1 = fromRect.left;
+        x2 = toRect.right;
+        const spread = Math.max(36, (x1 - x2) * 0.55);
+        cx1 = x1 - spread;
+        cx2 = x2 + spread;
+      } else {
+        // Stacked vertically: route along the left gutter cleanly outside cards
+        x1 = fromRect.left;
+        x2 = toRect.left;
+        const gutterX = Math.min(x1, x2) - laneOffset;
+        cx1 = gutterX - 18;
+        cx2 = gutterX - 18;
+      }
+
+      const d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cx1.toFixed(1)} ${y1.toFixed(1)}, ${cx2.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+      const midX = 0.125 * x1 + 0.375 * cx1 + 0.375 * cx2 + 0.125 * x2;
+      const midY = 0.125 * y1 + 0.375 * y1 + 0.375 * y2 + 0.125 * y2;
+      const label = `${rel.fromCol} → ${rel.toCol}`;
+      const pillW = Math.max(66, label.length * 6.8 + 16);
+      const clsInvalid = rel.valid ? '' : ' invalid';
+      const markerRef = rel.valid ? arrowId : arrowErrId;
+
+      svgContent += `
+        <path class="rel-path-glow" d="${d}" />
+        <path class="rel-path${clsInvalid}" d="${d}" marker-end="url(#${markerRef})" />
+        <circle class="rel-origin-dot${clsInvalid}" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="4.5" />
+        <g transform="translate(${midX.toFixed(1)}, ${midY.toFixed(1)})">
+          <rect class="rel-label-bg${clsInvalid}" x="${(-pillW / 2).toFixed(1)}" y="-10" width="${pillW.toFixed(1)}" height="20" rx="10" />
+          <text class="rel-label-text${clsInvalid}" x="0" y="0">${escapeHtml(label)}</text>
+        </g>
+      `;
+    });
+
+    svg.setAttribute('viewBox', `0 0 ${stageRect.width} ${stageRect.height}`);
+    svg.innerHTML = svgContent;
+  }
+
+  function drawAllRelationArrows() {
+    const stages = tablesGrid.querySelectorAll('.db-stage');
+    stages.forEach((stage, idx) => drawStageArrows(stage, idx));
+  }
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => drawAllRelationArrows());
+    ro.observe(tablesGrid);
+  }
+  window.addEventListener('resize', drawAllRelationArrows);
+
   function renderTables(state) {
-    const { tables, activeSelect, lastAction } = state;
+    const { activeSelect, lastAction } = state;
+    const databases = state.databases && state.databases.length > 0
+      ? state.databases
+      : (state.tables && state.tables.length > 0
+        ? [{ name: 'default', isExplicit: false, isActive: true, tables: state.tables, relations: [] }]
+        : []);
 
-    tableCountBadge.textContent =
-      tables.length === 1 ? 'جدول واحد' : `${tables.length} جداول`;
+    const explicitDbCount = databases.filter((d) => d.isExplicit).length;
+    const totalTables = databases.reduce((sum, d) => sum + d.tables.length, 0);
 
-    if (tables.length === 0) {
+    if (explicitDbCount > 0) {
+      const dbText = explicitDbCount === 1 ? 'قاعدة بيانات واحدة' : `${explicitDbCount} قواعد بيانات`;
+      const tblText = totalTables === 1 ? 'جدول واحد' : `${totalTables} جداول`;
+      tableCountBadge.textContent = `${dbText} • ${tblText}`;
+    } else {
+      tableCountBadge.textContent =
+        totalTables === 1 ? 'جدول واحد' : `${totalTables} جداول`;
+    }
+
+    if (databases.length === 0) {
       emptyState.classList.remove('hidden');
       tablesGrid.innerHTML = '';
       selectBanner.classList.add('hidden');
@@ -390,7 +730,6 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
 
     emptyState.classList.add('hidden');
 
-    // Select banner
     if (activeSelect) {
       selectBanner.classList.remove('hidden');
       const count = activeSelect.matchedRowIndices.size;
@@ -410,166 +749,73 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     const nextSnapshot = new Map();
     tablesGrid.innerHTML = '';
 
-    tables.forEach((table) => {
-      const key = table.name.toLowerCase();
-      const prev = prevSnapshot.get(key) || { colNames: [], rowCount: 0 };
-      const prevColSet = new Set(prev.colNames.map((c) => c.toLowerCase()));
+    databases.forEach((db) => {
+      const stage = document.createElement('div');
+      stage.className = 'db-stage';
+      stage._relations = db.relations || [];
 
-      const isSelectTarget =
-        activeSelect && activeSelect.tableName.toLowerCase() === key;
-      const selectAllCols =
-        isSelectTarget && activeSelect.selectedColumns.includes('*');
-      const selectedColSet = isSelectTarget && !selectAllCols
-        ? new Set(activeSelect.selectedColumns.map((c) => c.toLowerCase()))
-        : null;
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'relations-svg');
+      svg.setAttribute('aria-hidden', 'true');
+      stage.appendChild(svg);
 
-      const card = document.createElement('article');
-      card.className = 'table-card';
-      if (table.status === 'building' || table.status === 'empty') {
-        card.classList.add('building');
-      }
-      if (isSelectTarget) {
-        card.classList.add('select-active');
-      }
-
-      // Header
-      const header = document.createElement('div');
-      header.className = 'table-card-header';
-
-      const statusMap = {
-        empty: { label: 'جدول فارغ (بانتظار الأعمدة)', cls: 'empty-tbl' },
-        building: { label: 'جاري تعريف الأعمدة...', cls: 'building' },
-        ready: { label: 'جدول جاهز', cls: 'ready' }
-      };
-      const st = statusMap[table.status] || statusMap.ready;
-
-      header.innerHTML = `
-        <div class="table-identity">
-          <div class="table-icon"><span class="material-symbols-rounded">table_chart</span></div>
-          <span class="table-name">${escapeHtml(table.name)}</span>
-          <span class="table-status-pill ${st.cls}">${st.label}</span>
-        </div>
-        <div class="table-meta">
-          <span>${table.columns.length} أعمدة</span>
-          <span>•</span>
-          <span>${table.rows.length} صفوف</span>
-        </div>
-      `;
-      card.appendChild(header);
-
-      // Body: empty skeleton or data table
-      if (table.columns.length === 0) {
-        const bp = document.createElement('div');
-        bp.className = 'empty-table-blueprint';
-        bp.innerHTML = `تم إنشاء جدول <strong>${escapeHtml(table.name)}</strong> فارغاً — أضف أول عمود داخل الأقواس <code>( ... )</code> ليظهر هنا فوراً.`;
-        card.appendChild(bp);
+      if (db.tables.length === 0) {
+        const emptyDb = document.createElement('div');
+        emptyDb.className = 'empty-db-blueprint';
+        emptyDb.innerHTML = `تم إنشاء قاعدة البيانات <strong>${escapeHtml(db.name)}</strong> — اكتب <code>CREATE TABLE ...</code> لبناء الجداول بداخلها.`;
+        stage.appendChild(emptyDb);
       } else {
-        const scrollWrap = document.createElement('div');
-        scrollWrap.className = 'visual-table-scroll';
+        const dbGrid = document.createElement('div');
+        dbGrid.className = 'db-tables-grid';
 
-        const tbl = document.createElement('table');
-        tbl.className = 'visual-table';
+        db.tables.forEach((table) => {
+          const snapKey = `${db.isExplicit ? db.name.toLowerCase() : 'default'}::${table.name.toLowerCase()}`;
+          const prev = prevSnapshot.get(snapKey) || { colNames: [], rowCount: 0 };
+          const prevColSet = new Set(prev.colNames.map((c) => c.toLowerCase()));
 
-        // thead
-        const thead = document.createElement('thead');
-        const headRow = document.createElement('tr');
+          const card = buildTableCard(table, db, prevColSet, prev, activeSelect);
+          dbGrid.appendChild(card);
 
-        table.columns.forEach((col) => {
-          const th = document.createElement('th');
-          if (!prevColSet.has(col.name.toLowerCase())) {
-            th.classList.add('col-new');
-          }
-          const isColSelected =
-            isSelectTarget &&
-            (selectAllCols || (selectedColSet && selectedColSet.has(col.name.toLowerCase())));
-          if (isColSelected && !selectAllCols) {
-            th.classList.add('col-selected');
-          }
-
-          let badgesHtml = '';
-          if (col.constraints.pk) badgesHtml += `<span class="attr-badge pk" title="PRIMARY KEY"><span class="material-symbols-rounded badge-ico">key</span> PK</span>`;
-          if (col.constraints.autoIncrement) badgesHtml += `<span class="attr-badge" title="AUTO_INCREMENT"><span class="material-symbols-rounded badge-ico">exposure_plus_1</span> AI</span>`;
-          if (col.constraints.notNull) badgesHtml += `<span class="attr-badge" title="NOT NULL"><span class="material-symbols-rounded badge-ico">emergency</span> NN</span>`;
-          if (col.constraints.unique) badgesHtml += `<span class="attr-badge" title="UNIQUE"><span class="material-symbols-rounded badge-ico">fingerprint</span> UQ</span>`;
-          if (col.constraints.defaultValue !== undefined) {
-            badgesHtml += `<span class="attr-badge" title="DEFAULT"><span class="material-symbols-rounded badge-ico">push_pin</span> DEF: ${escapeHtml(String(col.constraints.defaultValue))}</span>`;
-          }
-          if (col.constraints.fk) {
-            badgesHtml += `<span class="attr-badge" title="FOREIGN KEY"><span class="material-symbols-rounded badge-ico">link</span> FK → ${escapeHtml(col.constraints.fk)}</span>`;
-          }
-
-          th.innerHTML = `
-            <div class="col-header-top">
-              <span class="col-name">${escapeHtml(col.name)}</span>
-              <span class="col-type">${escapeHtml(col.type)}</span>
-            </div>
-            <div class="col-badges">${badgesHtml}</div>
-          `;
-          headRow.appendChild(th);
-        });
-
-        thead.appendChild(headRow);
-        tbl.appendChild(thead);
-
-        // tbody
-        const tbody = document.createElement('tbody');
-        table.rows.forEach((row, rIdx) => {
-          const tr = document.createElement('tr');
-          if (rIdx >= prev.rowCount) {
-            tr.classList.add('row-new');
-          }
-
-          if (isSelectTarget) {
-            if (activeSelect.matchedRowIndices.has(rIdx)) {
-              tr.classList.add('row-matched');
-            } else {
-              tr.classList.add('row-dimmed');
-            }
-          }
-
-          table.columns.forEach((col) => {
-            const td = document.createElement('td');
-            const formatted = formatCellValue(row[col.name]);
-            td.textContent = formatted.text;
-            if (formatted.isNull) td.classList.add('null-val');
-
-            if (
-              isSelectTarget &&
-              activeSelect.matchedRowIndices.has(rIdx) &&
-              !selectAllCols &&
-              selectedColSet &&
-              selectedColSet.has(col.name.toLowerCase())
-            ) {
-              td.classList.add('cell-selected');
-            }
-            tr.appendChild(td);
+          nextSnapshot.set(snapKey, {
+            colNames: table.columns.map((c) => c.name),
+            rowCount: table.rows.length
           });
-
-          tbody.appendChild(tr);
         });
 
-        tbl.appendChild(tbody);
-        scrollWrap.appendChild(tbl);
-        card.appendChild(scrollWrap);
-
-        if (table.rows.length === 0) {
-          const noRows = document.createElement('div');
-          noRows.className = 'no-rows-msg';
-          noRows.textContent = 'لا توجد صفوف بعد — استخدم INSERT INTO لإدراج البيانات';
-          card.appendChild(noRows);
-        }
+        stage.appendChild(dbGrid);
       }
 
-      tablesGrid.appendChild(card);
+      if (db.isExplicit) {
+        const dbBox = document.createElement('section');
+        dbBox.className = 'db-container' + (db.isActive ? ' active' : '');
+        dbBox.dataset.dbName = db.name.toLowerCase();
 
-      nextSnapshot.set(key, {
-        colNames: table.columns.map((c) => c.name),
-        rowCount: table.rows.length
-      });
+        const relCount = (db.relations || []).length;
+        const dbHeader = document.createElement('div');
+        dbHeader.className = 'db-header';
+        dbHeader.innerHTML = `
+          <div class="db-identity">
+            <div class="db-icon"><span class="material-symbols-rounded">database</span></div>
+            <span class="db-name">${escapeHtml(db.name)}</span>
+            ${db.isActive ? '<span class="db-active-pill">نشطة (USE)</span>' : ''}
+          </div>
+          <div class="db-meta">
+            <span>${db.tables.length} ${db.tables.length === 1 ? 'جدول' : 'جداول'}</span>
+            <span>•</span>
+            <span>${relCount} ${relCount === 1 ? 'علاقة' : 'علاقات'}</span>
+          </div>
+        `;
+        dbBox.appendChild(dbHeader);
+        dbBox.appendChild(stage);
+        tablesGrid.appendChild(dbBox);
+      } else {
+        tablesGrid.appendChild(stage);
+      }
     });
 
     prevSnapshot = nextSnapshot;
     updateStatus(lastAction, activeSelect, state.errors);
+    requestAnimationFrame(drawAllRelationArrows);
   }
 
   function updateStatus(lastAction, activeSelect, errors) {
@@ -586,9 +832,25 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     }
 
     switch (lastAction.type) {
+      case 'CREATE_DB':
+        editorStatus.classList.add('status-ok');
+        statusText.textContent = `تم إنشاء قاعدة البيانات "${lastAction.dbName}"`;
+        break;
+      case 'USE_DB':
+        editorStatus.classList.add('status-ok');
+        statusText.textContent = `تم تفعيل قاعدة البيانات "${lastAction.dbName}"`;
+        break;
+      case 'DROP_DB':
+        editorStatus.classList.add('status-ok');
+        statusText.textContent = `تم حذف قاعدة البيانات "${lastAction.dbName}"`;
+        break;
       case 'CREATE':
         editorStatus.classList.add('status-ok');
         statusText.textContent = `تم بناء جدول "${lastAction.tableName}" (${lastAction.colCount} أعمدة)`;
+        break;
+      case 'ALTER':
+        editorStatus.classList.add('status-ok');
+        statusText.textContent = `تم تحديث بنية جدول "${lastAction.tableName}"`;
         break;
       case 'INSERT':
         editorStatus.classList.add('status-ok');
@@ -650,15 +912,17 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     prevSnapshot.clear();
 
     const stages = [
-      { text: 'CREATE TABLE students (\n', pause: 650 },
-      { text: '  id INT PRIMARY KEY AUTO_INCREMENT,\n', pause: 750 },
-      { text: '  name VARCHAR(50) NOT NULL,\n', pause: 750 },
-      { text: '  email VARCHAR(80) UNIQUE,\n', pause: 750 },
-      { text: '  grade INT DEFAULT 0\n', pause: 750 },
-      { text: ');\n\n', pause: 700 },
-      { text: "INSERT INTO students (name, email, grade) VALUES\n  ('أحمد علي', 'ahmed@uni.edu', 95),\n", pause: 900 },
-      { text: "  ('سارة حسن', 'sara@uni.edu', 78),\n", pause: 900 },
-      { text: "  ('عمر خالد', 'omar@uni.edu', 92);\n\n", pause: 900 },
+      { text: 'CREATE DATABASE university_db;\nUSE university_db;\n\n', pause: 650 },
+      { text: 'CREATE TABLE departments (\n', pause: 450 },
+      { text: '  id INT PRIMARY KEY AUTO_INCREMENT,\n', pause: 550 },
+      { text: '  dept_name VARCHAR(50) NOT NULL\n);\n\n', pause: 600 },
+      { text: 'CREATE TABLE students (\n', pause: 450 },
+      { text: '  id INT PRIMARY KEY AUTO_INCREMENT,\n', pause: 550 },
+      { text: '  name VARCHAR(50) NOT NULL,\n', pause: 550 },
+      { text: '  dept_id INT REFERENCES departments(id),\n', pause: 850 },
+      { text: '  grade INT DEFAULT 0\n);\n\n', pause: 600 },
+      { text: "INSERT INTO departments (dept_name) VALUES ('علوم الحاسوب'), ('الذكاء الاصطناعي');\n", pause: 700 },
+      { text: "INSERT INTO students (name, dept_id, grade) VALUES ('أحمد علي', 1, 95), ('سارة حسن', 2, 88), ('عمر خالد', 2, 92);\n\n", pause: 800 },
       { text: 'SELECT * FROM students WHERE grade >= 90;', pause: 400 }
     ];
 

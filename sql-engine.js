@@ -115,7 +115,7 @@
         // Detect missing semicolon: a new top-level SQL command starting on a new line at depth 0
         if (depth === 0 && ch === '\n') {
           const rest = clean.slice(i + 1);
-          const nextCmdMatch = rest.match(/^[ \t]*(CREATE\s+TABLE|INSERT\s+INTO|SELECT\b|UPDATE\b|DELETE\s+FROM|ALTER\s+TABLE|DROP\s+TABLE)/i);
+          const nextCmdMatch = rest.match(/^[ \t]*(CREATE\s+(?:TABLE|DATABASE)|USE\b|INSERT\s+INTO|SELECT\b|UPDATE\b|DELETE\s+FROM|ALTER\s+TABLE|DROP\s+(?:TABLE|DATABASE))/i);
           if (nextCmdMatch) {
             const prevContent = clean.slice(start, i).trim();
             if (prevContent) {
@@ -275,9 +275,13 @@
       constraints.defaultValue = parseLiteral(defMatch[1]);
     }
 
-    const fkMatch = rest.match(/\bREFERENCES\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)\s*\(([^)]+)\)/i);
+    const fkMatch = rest.match(/\bREFERENCES\s+([`"\[]?[\w\u0600-\u06FF.]+[`"\]]?)\s*\(([^)]+)\)/i);
     if (fkMatch) {
-      constraints.fk = `${unquoteIdent(fkMatch[1])}.${unquoteIdent(fkMatch[2])}`;
+      const refTableRaw = fkMatch[1].includes('.') ? fkMatch[1].split('.').pop() : fkMatch[1];
+      constraints.fk = {
+        table: unquoteIdent(refTableRaw),
+        column: unquoteIdent(fkMatch[2])
+      };
     }
 
     return {
@@ -289,11 +293,12 @@
 
   function handleCreateTable(stmtText, isComplete, tables) {
     const headerMatch = stmtText.match(
-      /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)\s*(?:\(([\s\S]*))?$/i
+      /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?(?:\.[`"\[]?[\w\u0600-\u06FF]+[`"\]]?)?)\s*(?:\(([\s\S]*))?$/i
     );
     if (!headerMatch) return null;
 
-    const tableName = unquoteIdent(headerMatch[1]);
+    const rawName = headerMatch[1];
+    const tableName = unquoteIdent(rawName.includes('.') ? rawName.split('.').pop() : rawName);
     let body = headerMatch[2] || '';
 
     // Remove trailing closing paren if present
@@ -324,6 +329,7 @@
 
     const columns = [];
     const tablePKs = new Set();
+    const tableFKs = [];
 
     if (body.trim()) {
       const parts = splitTopLevelCommas(body);
@@ -331,9 +337,25 @@
         const parsed = parseColumnDefinition(part);
         if (!parsed) continue;
         if (parsed.tableConstraint) {
-          const pkMatch = parsed.tableConstraint.match(/^PRIMARY\s+KEY\s*\(([^)]+)\)/i);
+          const pkMatch = parsed.tableConstraint.match(/^(?:CONSTRAINT\s+\S+\s+)?PRIMARY\s+KEY\s*\(([^)]+)\)/i);
           if (pkMatch) {
             pkMatch[1].split(',').forEach((c) => tablePKs.add(unquoteIdent(c)));
+          }
+          const fkMatch = parsed.tableConstraint.match(
+            /^(?:CONSTRAINT\s+[`"\[]?[\w\u0600-\u06FF]+[`"\]]?\s+)?FOREIGN\s+KEY\s*\(([^)]+)\)\s*REFERENCES\s+([`"\[]?[\w\u0600-\u06FF.]+[`"\]]?)\s*\(([^)]+)\)/i
+          );
+          if (fkMatch) {
+            const localCols = fkMatch[1].split(',').map(unquoteIdent);
+            const refTblRaw = fkMatch[2].includes('.') ? fkMatch[2].split('.').pop() : fkMatch[2];
+            const refTbl = unquoteIdent(refTblRaw);
+            const refCols = fkMatch[3].split(',').map(unquoteIdent);
+            localCols.forEach((lc, idx) => {
+              tableFKs.push({
+                localCol: lc,
+                targetTable: refTbl,
+                targetCol: refCols[idx] || refCols[0]
+              });
+            });
           }
         } else {
           columns.push(parsed);
@@ -342,6 +364,10 @@
       for (const col of columns) {
         if (tablePKs.has(col.name)) {
           col.constraints.pk = true;
+        }
+        const fkDef = tableFKs.find((f) => f.localCol.toLowerCase() === col.name.toLowerCase());
+        if (fkDef) {
+          col.constraints.fk = { table: fkDef.targetTable, column: fkDef.targetCol };
         }
       }
     }
@@ -365,6 +391,23 @@
   }
 
   function handleAlterTable(stmtText, tables) {
+    const fkAddMatch = stmtText.match(
+      /^ALTER\s+TABLE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)\s+ADD\s+(?:CONSTRAINT\s+[`"\[]?[\w\u0600-\u06FF]+[`"\]]?\s+)?FOREIGN\s+KEY\s*\(([^)]+)\)\s*REFERENCES\s+([`"\[]?[\w\u0600-\u06FF.]+[`"\]]?)\s*\(([^)]+)\)/i
+    );
+    if (fkAddMatch) {
+      const table = tables.get(unquoteIdent(fkAddMatch[1]).toLowerCase());
+      if (!table) return { type: 'ERROR', message: `الجدول ${unquoteIdent(fkAddMatch[1])} غير موجود` };
+      const localCol = unquoteIdent(fkAddMatch[2]);
+      const refTblRaw = fkAddMatch[3].includes('.') ? fkAddMatch[3].split('.').pop() : fkAddMatch[3];
+      const refTbl = unquoteIdent(refTblRaw);
+      const refCol = unquoteIdent(fkAddMatch[4]);
+      const col = table.columns.find((c) => c.name.toLowerCase() === localCol.toLowerCase());
+      if (col) {
+        col.constraints.fk = { table: refTbl, column: refCol };
+      }
+      return { type: 'ALTER', tableName: table.name };
+    }
+
     const addMatch = stmtText.match(
       /^ALTER\s+TABLE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)\s+ADD\s+(?:COLUMN\s+)?([\s\S]+)$/i
     );
@@ -524,7 +567,7 @@
         }
       }
 
-      // Check NOT NULL & PK/UNIQUE constraints
+      // Check NOT NULL, PK/UNIQUE, and FOREIGN KEY constraints
       let constraintErr = null;
       for (const col of table.columns) {
         const v = row[col.name];
@@ -537,6 +580,23 @@
           if (dup) {
             constraintErr = `قيمة مكررة (${v}) في العمود الفريد "${col.name}"`;
             break;
+          }
+        }
+        if (col.constraints.fk && v !== null && v !== undefined) {
+          const parentTbl = tables.get(col.constraints.fk.table.toLowerCase());
+          if (parentTbl) {
+            const targetCol = parentTbl.columns.find(
+              (c) => c.name.toLowerCase() === col.constraints.fk.column.toLowerCase()
+            );
+            if (targetCol) {
+              const existsInParent = parentTbl.rows.some(
+                (r) => String(r[targetCol.name]).toLowerCase() === String(v).toLowerCase()
+              );
+              if (!existsInParent) {
+                constraintErr = `قيمة المفتاح الأجنبي (${v}) غير موجودة في ${parentTbl.name}.${targetCol.name}`;
+                break;
+              }
+            }
           }
         }
       }
@@ -1036,21 +1096,116 @@
     };
   }
 
+  function collectRelations(tablesMap) {
+    const relations = [];
+    for (const table of tablesMap.values()) {
+      for (const col of table.columns) {
+        if (!col.constraints.fk) continue;
+        const targetTbl = tablesMap.get(col.constraints.fk.table.toLowerCase());
+        const targetCol = targetTbl
+          ? targetTbl.columns.find((c) => c.name.toLowerCase() === col.constraints.fk.column.toLowerCase())
+          : null;
+        relations.push({
+          fromTable: table.name,
+          fromCol: col.name,
+          toTable: targetTbl ? targetTbl.name : col.constraints.fk.table,
+          toCol: targetCol ? targetCol.name : col.constraints.fk.column,
+          valid: Boolean(targetTbl && targetCol)
+        });
+      }
+    }
+    return relations;
+  }
+
   function evaluateSQL(sqlText) {
     const errors = [];
     const statements = splitStatements(sqlText, errors);
-    const tables = new Map();
+    const databases = new Map();
+    const implicitTables = new Map();
+    let activeDbKey = null;
     let activeSelect = null;
     let lastAction = null;
 
+    function getTargetTables(rawTableName) {
+      if (rawTableName && rawTableName.includes('.')) {
+        const parts = rawTableName.split('.');
+        const dbName = unquoteIdent(parts[0]);
+        const db = databases.get(dbName.toLowerCase());
+        if (db) return { tables: db.tables, dbName: db.name };
+      }
+      if (activeDbKey && databases.has(activeDbKey)) {
+        const db = databases.get(activeDbKey);
+        return { tables: db.tables, dbName: db.name };
+      }
+      return { tables: implicitTables, dbName: null };
+    }
+
     for (const stmt of statements) {
       const text = stmt.text;
-      if (/^CREATE\s+TABLE\b/i.test(text)) {
+      if (/^CREATE\s+DATABASE\b/i.test(text)) {
         activeSelect = null;
-        lastAction = handleCreateTable(text, stmt.complete, tables);
+        const m = text.match(/^CREATE\s+DATABASE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i);
+        if (m) {
+          const dbName = unquoteIdent(m[1]);
+          const dbKey = dbName.toLowerCase();
+          if (!databases.has(dbKey)) {
+            databases.set(dbKey, { name: dbName, tables: new Map(), isExplicit: true });
+          }
+          if (activeDbKey === null) {
+            activeDbKey = dbKey;
+          }
+          lastAction = { type: 'CREATE_DB', dbName };
+        } else if (stmt.complete) {
+          errors.push({
+            ...findSpanInStmt(stmt, /^CREATE\s+DATABASE\b/i),
+            message: 'يرجى تحديد اسم قاعدة البيانات — مثال: CREATE DATABASE school_db;'
+          });
+        }
+      } else if (/^USE\b/i.test(text)) {
+        activeSelect = null;
+        const m = text.match(/^USE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i);
+        if (m) {
+          const dbName = unquoteIdent(m[1]);
+          const dbKey = dbName.toLowerCase();
+          if (databases.has(dbKey)) {
+            activeDbKey = dbKey;
+            lastAction = { type: 'USE_DB', dbName: databases.get(dbKey).name };
+          } else if (stmt.complete || /\s+$/i.test(text)) {
+            errors.push({
+              ...findSpanInStmt(stmt, /^USE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i, 1),
+              message: `قاعدة البيانات "${dbName}" غير موجودة — أنشئها أولاً عبر CREATE DATABASE`
+            });
+            lastAction = { type: 'ERROR', message: `قاعدة البيانات "${dbName}" غير موجودة` };
+          }
+        }
+      } else if (/^DROP\s+DATABASE\b/i.test(text)) {
+        activeSelect = null;
+        const m = text.match(/^DROP\s+DATABASE\s+(?:IF\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i);
+        if (m) {
+          const dbName = unquoteIdent(m[1]);
+          const dbKey = dbName.toLowerCase();
+          if (!/\bIF\s+EXISTS\b/i.test(text) && !databases.has(dbKey) && stmt.complete) {
+            errors.push({
+              ...findSpanInStmt(stmt, /^DROP\s+DATABASE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i, 1),
+              message: `قاعدة البيانات "${dbName}" غير موجودة للحذف`
+            });
+          } else {
+            databases.delete(dbKey);
+            if (activeDbKey === dbKey) {
+              activeDbKey = databases.size > 0 ? databases.keys().next().value : null;
+            }
+            lastAction = { type: 'DROP_DB', dbName };
+          }
+        }
+      } else if (/^CREATE\s+TABLE\b/i.test(text)) {
+        activeSelect = null;
+        const hm = text.match(/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF.]+[`"\]]?)/i);
+        const ctx = getTargetTables(hm ? hm[1] : '');
+        lastAction = handleCreateTable(text, stmt.complete, ctx.tables);
       } else if (/^ALTER\s+TABLE\b/i.test(text)) {
         activeSelect = null;
-        lastAction = handleAlterTable(text, tables);
+        const ctx = getTargetTables('');
+        lastAction = handleAlterTable(text, ctx.tables);
         if (lastAction && lastAction.type === 'ERROR') {
           errors.push({
             ...findSpanInStmt(stmt, /^ALTER\s+TABLE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i, 1),
@@ -1059,31 +1214,37 @@
         }
       } else if (/^DROP\s+TABLE\b/i.test(text)) {
         activeSelect = null;
+        const ctx = getTargetTables('');
         const m = text.match(/^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i);
         if (m) {
           const tblName = unquoteIdent(m[1]);
-          if (!/\bIF\s+EXISTS\b/i.test(text) && !tables.has(tblName.toLowerCase()) && stmt.complete) {
+          if (!/\bIF\s+EXISTS\b/i.test(text) && !ctx.tables.has(tblName.toLowerCase()) && stmt.complete) {
             errors.push({
               ...findSpanInStmt(stmt, /^DROP\s+TABLE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i, 1),
               message: `الجدول "${tblName}" غير موجود للحذف`
             });
           } else {
-            tables.delete(tblName.toLowerCase());
+            ctx.tables.delete(tblName.toLowerCase());
             lastAction = { type: 'DROP', tableName: tblName };
           }
         }
       } else if (/^INSERT\s+INTO\b/i.test(text)) {
         activeSelect = null;
-        lastAction = handleInsert(stmt, tables, errors);
+        const ctx = getTargetTables('');
+        lastAction = handleInsert(stmt, ctx.tables, errors);
       } else if (/^UPDATE\b/i.test(text)) {
         activeSelect = null;
-        lastAction = handleUpdate(text, tables);
+        const ctx = getTargetTables('');
+        lastAction = handleUpdate(text, ctx.tables);
       } else if (/^DELETE\s+FROM\b/i.test(text)) {
         activeSelect = null;
-        lastAction = handleDelete(text, tables);
+        const ctx = getTargetTables('');
+        lastAction = handleDelete(text, ctx.tables);
       } else if (/^SELECT\b/i.test(text)) {
-        const res = handleSelect(stmt, tables, errors);
+        const ctx = getTargetTables('');
+        const res = handleSelect(stmt, ctx.tables, errors);
         if (res && res.type === 'SELECT') {
+          res.dbName = ctx.dbName;
           activeSelect = res;
           lastAction = res;
         } else if (res) {
@@ -1092,7 +1253,7 @@
       } else if (stmt.complete || /\s/.test(text)) {
         const firstWordMatch = text.match(/^([A-Za-z_]+)/);
         const badWord = firstWordMatch ? firstWordMatch[1] : text.split(/\s+/)[0];
-        if (!/^(CREATE|INSERT|SELECT|UPDATE|DELETE|ALTER|DROP)$/i.test(badWord)) {
+        if (!/^(CREATE|USE|INSERT|SELECT|UPDATE|DELETE|ALTER|DROP)$/i.test(badWord)) {
           errors.push({
             ...findSpanInStmt(stmt, /^(\S+)/, 1),
             message: `أمر SQL غير معروف: "${badWord}"`
@@ -1102,8 +1263,33 @@
       }
     }
 
+    const dbList = [];
+    if (implicitTables.size > 0) {
+      dbList.push({
+        name: 'default',
+        isExplicit: false,
+        isActive: activeDbKey === null,
+        tables: Array.from(implicitTables.values()),
+        relations: collectRelations(implicitTables)
+      });
+    }
+    for (const [key, db] of databases.entries()) {
+      dbList.push({
+        name: db.name,
+        isExplicit: true,
+        isActive: key === activeDbKey,
+        tables: Array.from(db.tables.values()),
+        relations: collectRelations(db.tables)
+      });
+    }
+
+    const activeDb = activeDbKey && databases.has(activeDbKey) ? databases.get(activeDbKey) : null;
+    const activeTables = activeDb ? Array.from(activeDb.tables.values()) : Array.from(implicitTables.values());
+
     return {
-      tables: Array.from(tables.values()),
+      databases: dbList,
+      activeDbName: activeDb ? activeDb.name : null,
+      tables: activeTables,
       activeSelect,
       lastAction,
       errors

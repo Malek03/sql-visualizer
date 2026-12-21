@@ -501,6 +501,16 @@ body {
   border-color: var(--border-strong);
 }
 
+.attr-badge.fk {
+  background: rgba(167, 139, 250, 0.16);
+  color: var(--violet);
+  border-color: rgba(167, 139, 250, 0.38);
+}
+
+.attr-badge.fk .badge-ico {
+  color: var(--violet);
+}
+
 [data-theme="light"] .attr-badge {
   background: #f1f5f9;
   color: #1e293b;
@@ -509,6 +519,14 @@ body {
 [data-theme="light"] .attr-badge.pk {
   background: #eff6ff;
   border-color: rgba(2, 132, 199, 0.35);
+}
+[data-theme="light"] .attr-badge.fk {
+  background: #f5f3ff;
+  color: #6d28d9;
+  border-color: rgba(124, 58, 237, 0.35);
+}
+[data-theme="light"] .attr-badge.fk .badge-ico {
+  color: #7c3aed;
 }
 [data-theme="light"] .live-indicator {
   background: #d1fae5;
@@ -645,11 +663,186 @@ body {
   justify-content: center;
 }
 
-/* Tables Grid */
+/* Tables Grid & Database Containers */
 .tables-grid {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
+}
+
+.db-container {
+  background: rgba(15, 23, 42, 0.42);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  animation: tableSpawn 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="light"] .db-container {
+  background: rgba(248, 250, 252, 0.85);
+}
+
+.db-container.active {
+  border-style: solid;
+  border-color: rgba(56, 189, 248, 0.5);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.14), 0 12px 30px rgba(2, 6, 23, 0.22);
+}
+
+.db-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.db-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.db-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(167, 139, 250, 0.22));
+  border: 1px solid var(--border-strong);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+}
+
+.db-name {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-heading);
+  direction: ltr;
+}
+
+.db-active-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 99px;
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--emerald);
+  border: 1px solid rgba(16, 185, 129, 0.36);
+}
+
+.db-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.empty-db-blueprint {
+  padding: 26px 18px;
+  text-align: center;
+  border: 1.5px dashed rgba(56, 189, 248, 0.32);
+  border-radius: var(--radius-md);
+  background: rgba(56, 189, 248, 0.04);
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+}
+
+.empty-db-blueprint strong,
+.empty-db-blueprint code {
+  font-family: var(--font-mono);
+  color: var(--accent);
+}
+
+.db-stage {
+  position: relative;
+  padding: 12px 26px;
+}
+
+.db-tables-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 44px 72px;
+  align-items: start;
+}
+
+.relations-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+  overflow: visible;
+}
+
+.rel-path-glow {
+  fill: none;
+  stroke: rgba(167, 139, 250, 0.22);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.rel-path {
+  fill: none;
+  stroke: var(--violet);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-dasharray: 7 5;
+  animation: relFlow 18s linear infinite;
+}
+
+.rel-path.invalid {
+  stroke: var(--rose);
+  stroke-dasharray: 4 4;
+}
+
+@keyframes relFlow {
+  to {
+    stroke-dashoffset: -240;
+  }
+}
+
+.rel-origin-dot {
+  fill: var(--violet);
+  stroke: var(--bg-panel);
+  stroke-width: 2;
+}
+
+.rel-origin-dot.invalid {
+  fill: var(--rose);
+}
+
+.rel-label-bg {
+  fill: var(--bg-panel);
+  stroke: rgba(167, 139, 250, 0.6);
+  stroke-width: 1.2;
+}
+
+.rel-label-text {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  fill: var(--violet);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.rel-label-bg.invalid {
+  stroke: rgba(244, 63, 94, 0.65);
+}
+
+.rel-label-text.invalid {
+  fill: var(--rose);
 }
 
 /* Visual Table Card */

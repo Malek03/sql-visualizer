@@ -1,0 +1,53 @@
+{
+  "name": "malekdb",
+  "productName": "MalekDB",
+  "version": "1.0.0",
+  "description": "MalekDB — بيئة تعليمية تفاعلية لبناء وتنفيذ استعلامات SQL صورياً دون اتصال بالإنترنت",
+  "main": "main.js",
+  "author": "MalekDB",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "build": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "com.malekdb.desktop",
+    "productName": "MalekDB",
+    "electronVersion": "43.2.0",
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "home.html",
+      "home.css",
+      "home.js",
+      "index.html",
+      "styles.css",
+      "app.js",
+      "sql-engine.js",
+      "assets/**/*",
+      "img/**/*"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "MalekDB.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^43.2.0",
+    "electron-builder": "^26.18.0"
+  }
+}
