@@ -21,9 +21,31 @@
   const btnEmptySample = document.getElementById('btnEmptySample');
   const btnLoadPreset = document.getElementById('btnLoadPreset');
   const presetMenu = document.getElementById('presetMenu');
+  const btnSaveScript = document.getElementById('btnSaveScript');
+  const savedDropdown = document.getElementById('savedDropdown');
+  const btnSavedScripts = document.getElementById('btnSavedScripts');
+  const savedMenu = document.getElementById('savedMenu');
+  const savedCountBadge = document.getElementById('savedCountBadge');
+  const btnSaveAsNew = document.getElementById('btnSaveAsNew');
+  const savedSearchInput = document.getElementById('savedSearchInput');
+  const savedList = document.getElementById('savedList');
+  const btnImportSql = document.getElementById('btnImportSql');
+  const btnExportSql = document.getElementById('btnExportSql');
+  const sqlFileInput = document.getElementById('sqlFileInput');
+  const activeScriptBadge = document.getElementById('activeScriptBadge');
+  const autosaveHint = document.getElementById('autosaveHint');
+  const saveScriptModal = document.getElementById('saveScriptModal');
+  const saveScriptForm = document.getElementById('saveScriptForm');
+  const saveScriptNameInput = document.getElementById('saveScriptNameInput');
+  const btnCloseSaveModal = document.getElementById('btnCloseSaveModal');
+  const btnCancelSaveModal = document.getElementById('btnCancelSaveModal');
   const btnClear = document.getElementById('btnClear');
   const btnThemeToggle = document.getElementById('btnThemeToggle');
   const themeIcon = document.getElementById('themeIcon');
+  const editorWrapper = sqlEditor && sqlEditor.closest ? sqlEditor.closest('.editor-wrapper') : null;
+
+  const STORAGE_SAVED_KEY = 'sql-studio-saved-scripts';
+  const STORAGE_DRAFT_KEY = 'sql-studio-draft';
 
   // Track previously rendered databases/tables/columns/rows so only new items animate
   let prevSnapshot = new Map();
@@ -32,6 +54,9 @@
   let demoTimer = null;
   let isDemoRunning = false;
   let currentSuggestion = '';
+  let activeSavedId = null;
+  let draftSaveTimer = null;
+  let statusBannerTimer = null;
   let lastEvaluatedState = { databases: [], activeDbName: null, tables: [], activeSelect: null, lastAction: null };
 
   function resetVisualState() {
@@ -1116,7 +1141,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     }
   }
 
-  function processEditorInput() {
+  function processEditorInput(skipDraftSave) {
     const code = sqlEditor.value;
     syntaxHighlight.innerHTML = highlightSQL(code);
     updateLineNumbers();
@@ -1125,6 +1150,341 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     renderTables(state);
     renderErrorOverlay(code, state.errors);
     updateGhostOverlay(code);
+    updateActiveScriptIndicator();
+    if (!isDemoRunning && !skipDraftSave) {
+      scheduleDraftSave();
+    }
+  }
+
+  // --- Persistence: Auto-Save Draft, Saved Scripts Library & .sql Import/Export ---
+  function readSavedScripts() {
+    try {
+      const raw = localStorage.getItem(STORAGE_SAVED_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeSavedScripts(list) {
+    try {
+      localStorage.setItem(STORAGE_SAVED_KEY, JSON.stringify(list));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function readDraft() {
+    try {
+      const raw = localStorage.getItem(STORAGE_DRAFT_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed.code === 'string' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeDraftNow() {
+    if (draftSaveTimer) {
+      clearTimeout(draftSaveTimer);
+      draftSaveTimer = null;
+    }
+    if (isDemoRunning) return;
+    const code = sqlEditor.value;
+    try {
+      if (!code.trim() && !activeSavedId) {
+        localStorage.removeItem(STORAGE_DRAFT_KEY);
+        if (autosaveHint) autosaveHint.classList.add('hidden');
+      } else {
+        localStorage.setItem(
+          STORAGE_DRAFT_KEY,
+          JSON.stringify({
+            code,
+            activeSavedId,
+            updatedAt: Date.now()
+          })
+        );
+        if (autosaveHint) {
+          autosaveHint.textContent = 'حُفظ تلقائياً';
+          autosaveHint.classList.remove('hidden');
+        }
+      }
+    } catch {}
+  }
+
+  function scheduleDraftSave() {
+    if (draftSaveTimer) clearTimeout(draftSaveTimer);
+    draftSaveTimer = setTimeout(writeDraftNow, 250);
+  }
+
+  function showTemporaryStatus(message, statusClass) {
+    if (statusBannerTimer) clearTimeout(statusBannerTimer);
+    editorStatus.className = `editor-status ${statusClass || 'status-ok'}`;
+    statusText.textContent = message;
+    statusBannerTimer = setTimeout(() => {
+      updateStatus(lastEvaluatedState.lastAction, lastEvaluatedState.activeSelect, lastEvaluatedState.errors);
+    }, 2800);
+  }
+
+  function suggestScriptName(code) {
+    const dbMatch = code.match(/\bCREATE\s+DATABASE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i);
+    if (dbMatch) {
+      return dbMatch[1].replace(/^[`"[]|[`"\]]$/g, '');
+    }
+    const tblMatch = code.match(/\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i);
+    if (tblMatch) {
+      return tblMatch[1].replace(/^[`"[]|[`"\]]$/g, '');
+    }
+    return 'استعلام SQL';
+  }
+
+  function sanitizeFileName(name) {
+    const cleaned = (name || '')
+      .trim()
+      .replace(/\.sql$/i, '')
+      .replace(/[\\/:*?"<>|]+/g, '_')
+      .replace(/\s+/g, '_');
+    return (cleaned || 'malekdb-query') + '.sql';
+  }
+
+  function formatSavedDate(ts) {
+    if (!ts) return '';
+    try {
+      return new Intl.DateTimeFormat('ar', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      }).format(new Date(ts));
+    } catch {
+      return '';
+    }
+  }
+
+  function summarizeScript(code, evalState) {
+    const st = evalState || window.SQLEngine.evaluateSQL(code);
+    const dbs = (st.databases || []).filter((d) => d.isExplicit).length;
+    const tbls = (st.databases || []).reduce((sum, d) => sum + d.tables.length, 0);
+    const lines = code ? code.split('\n').length : 0;
+    const parts = [];
+    if (dbs > 0) parts.push(`${dbs} قاعدة`);
+    parts.push(`${tbls} ${tbls === 1 ? 'جدول' : 'جداول'}`);
+    parts.push(`${lines} سطر`);
+    return parts.join(' • ');
+  }
+
+  function updateActiveScriptIndicator() {
+    if (!activeScriptBadge) return;
+    const scripts = readSavedScripts();
+    const active = activeSavedId ? scripts.find((s) => s.id === activeSavedId) : null;
+    if (!active) {
+      activeSavedId = null;
+      activeScriptBadge.classList.add('hidden');
+      activeScriptBadge.classList.remove('dirty');
+      return;
+    }
+    const isDirty = sqlEditor.value !== active.code;
+    activeScriptBadge.classList.remove('hidden');
+    activeScriptBadge.classList.toggle('dirty', isDirty);
+    activeScriptBadge.textContent = isDirty ? `● ${active.name}` : active.name;
+    activeScriptBadge.title = isDirty
+      ? `تعديلات غير محفوظة في «${active.name}» — اضغط Ctrl+S للحفظ`
+      : `مفتوح من المحفوظات: ${active.name}`;
+  }
+
+  function exportSqlFile(code, rawName) {
+    if (!code || !code.trim()) {
+      showTemporaryStatus('المحرر فارغ — اكتب أوامر SQL أولاً للتصدير', 'status-warn');
+      return;
+    }
+    const fileName = sanitizeFileName(rawName || suggestScriptName(code));
+    const blob = new Blob([code], { type: 'application/sql;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showTemporaryStatus(`تم تصدير الملف «${fileName}»`, 'status-ok');
+  }
+
+  function importSqlFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      stopAutoDemo();
+      resetVisualState();
+      activeSavedId = null;
+      sqlEditor.value = content;
+      processEditorInput();
+      writeDraftNow();
+      showTemporaryStatus(`تم استيراد الملف «${file.name}»`, 'status-ok');
+    };
+    reader.onerror = () => {
+      showTemporaryStatus('تعذر قراءة الملف المحدد', 'status-warn');
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function renderSavedScriptsList() {
+    if (!savedList || !savedCountBadge) return;
+    const scripts = readSavedScripts().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    savedCountBadge.textContent = String(scripts.length);
+
+    const query = savedSearchInput ? savedSearchInput.value.trim().toLowerCase() : '';
+    const filtered = query
+      ? scripts.filter((s) => s.name.toLowerCase().includes(query) || s.code.toLowerCase().includes(query))
+      : scripts;
+
+    savedList.innerHTML = '';
+
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'saved-empty';
+      empty.textContent = scripts.length === 0
+        ? 'لا توجد قواعد أو استعلامات محفوظة بعد. اضغط «حفظ» أو Ctrl+S لحفظ عملك.'
+        : 'لا توجد نتائج مطابقة للبحث.';
+      savedList.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((item) => {
+      const row = document.createElement('div');
+      row.className = 'saved-item' + (item.id === activeSavedId ? ' active' : '');
+
+      const mainBtn = document.createElement('button');
+      mainBtn.type = 'button';
+      mainBtn.className = 'saved-item-main';
+      const dateStr = formatSavedDate(item.updatedAt);
+      const metaText = [item.summary || '', dateStr].filter(Boolean).join(' • ');
+      mainBtn.innerHTML = `
+        <span class="saved-item-title">${escapeHtml(item.name)}</span>
+        <span class="saved-item-meta">${escapeHtml(metaText)}</span>
+      `;
+      mainBtn.addEventListener('click', () => {
+        stopAutoDemo();
+        resetVisualState();
+        activeSavedId = item.id;
+        sqlEditor.value = item.code;
+        processEditorInput();
+        writeDraftNow();
+        renderSavedScriptsList();
+        if (savedDropdown) savedDropdown.classList.remove('open');
+        showTemporaryStatus(`تم فتح «${item.name}»`, 'status-ok');
+      });
+
+      const actions = document.createElement('div');
+      actions.className = 'saved-item-actions';
+
+      const exportBtn = document.createElement('button');
+      exportBtn.type = 'button';
+      exportBtn.className = 'saved-act-btn';
+      exportBtn.title = 'تصدير كملف .sql';
+      exportBtn.innerHTML = '<span class="material-symbols-rounded">download</span>';
+      exportBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        exportSqlFile(item.code, item.name);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'saved-act-btn delete';
+      delBtn.title = 'حذف من المحفوظات';
+      delBtn.innerHTML = '<span class="material-symbols-rounded">delete</span>';
+      let confirmResetTimer = null;
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (delBtn.dataset.confirm !== '1') {
+          delBtn.dataset.confirm = '1';
+          delBtn.classList.add('confirming');
+          delBtn.textContent = 'تأكيد';
+          confirmResetTimer = setTimeout(() => {
+            delBtn.dataset.confirm = '';
+            delBtn.classList.remove('confirming');
+            delBtn.innerHTML = '<span class="material-symbols-rounded">delete</span>';
+          }, 3000);
+          return;
+        }
+        if (confirmResetTimer) clearTimeout(confirmResetTimer);
+        const remaining = readSavedScripts().filter((s) => s.id !== item.id);
+        writeSavedScripts(remaining);
+        if (activeSavedId === item.id) {
+          activeSavedId = null;
+          writeDraftNow();
+          updateActiveScriptIndicator();
+        }
+        renderSavedScriptsList();
+        showTemporaryStatus(`تم حذف «${item.name}» من المحفوظات`, 'status-ok');
+      });
+
+      actions.appendChild(exportBtn);
+      actions.appendChild(delBtn);
+      row.appendChild(mainBtn);
+      row.appendChild(actions);
+      savedList.appendChild(row);
+    });
+  }
+
+  function openSaveModal(forceNew) {
+    if (!saveScriptModal || !saveScriptNameInput) return;
+    if (!sqlEditor.value.trim()) {
+      showTemporaryStatus('المحرر فارغ — اكتب أوامر SQL أولاً للحفظ', 'status-warn');
+      return;
+    }
+    const scripts = readSavedScripts();
+    const active = activeSavedId ? scripts.find((s) => s.id === activeSavedId) : null;
+    saveScriptNameInput.value = forceNew && active
+      ? `${active.name} (نسخة)`
+      : suggestScriptName(sqlEditor.value);
+    saveScriptModal.classList.remove('hidden');
+    if (savedDropdown) savedDropdown.classList.remove('open');
+    setTimeout(() => {
+      saveScriptNameInput.focus();
+      saveScriptNameInput.select();
+    }, 20);
+  }
+
+  function closeSaveModal() {
+    if (!saveScriptModal) return;
+    saveScriptModal.classList.add('hidden');
+    sqlEditor.focus();
+  }
+
+  function saveCurrentOrPrompt(forceNew) {
+    const code = sqlEditor.value;
+    if (!code.trim()) {
+      showTemporaryStatus('المحرر فارغ — اكتب أوامر SQL أولاً للحفظ', 'status-warn');
+      return;
+    }
+    if (!forceNew && activeSavedId) {
+      const scripts = readSavedScripts();
+      const idx = scripts.findIndex((s) => s.id === activeSavedId);
+      if (idx !== -1) {
+        scripts[idx] = {
+          ...scripts[idx],
+          code,
+          summary: summarizeScript(code, lastEvaluatedState),
+          updatedAt: Date.now()
+        };
+        if (writeSavedScripts(scripts)) {
+          writeDraftNow();
+          renderSavedScriptsList();
+          updateActiveScriptIndicator();
+          showTemporaryStatus(`تم حفظ التعديلات في «${scripts[idx].name}»`, 'status-ok');
+        } else {
+          showTemporaryStatus('تعذر الحفظ — مساحة التخزين ممتلئة', 'status-warn');
+        }
+        return;
+      }
+    }
+    openSaveModal(Boolean(forceNew));
   }
 
   // Stop auto-demo cleanly
@@ -1146,6 +1506,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     }
 
     isDemoRunning = true;
+    activeSavedId = null;
     btnAutoDemo.classList.add('running');
     btnAutoDemo.innerHTML = `<span class="material-symbols-rounded btn-icon">stop</span><span>إيقاف العرض</span>`;
     resetVisualState();
@@ -1250,6 +1611,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
   btnEmptySample.addEventListener('click', () => {
     stopAutoDemo();
     resetVisualState();
+    activeSavedId = null;
     sqlEditor.value = PRESETS.students;
     processEditorInput();
   });
@@ -1257,19 +1619,157 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
   btnClear.addEventListener('click', () => {
     stopAutoDemo();
     resetVisualState();
+    activeSavedId = null;
     sqlEditor.value = '';
     processEditorInput();
+    writeDraftNow();
     sqlEditor.focus();
   });
 
-  // Dropdown toggle
+  // Dropdown toggles
   btnLoadPreset.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (savedDropdown) savedDropdown.classList.remove('open');
     btnLoadPreset.parentElement.classList.toggle('open');
   });
 
+  if (btnSavedScripts && savedDropdown) {
+    btnSavedScripts.addEventListener('click', (e) => {
+      e.stopPropagation();
+      btnLoadPreset.parentElement.classList.remove('open');
+      renderSavedScriptsList();
+      savedDropdown.classList.toggle('open');
+      if (savedDropdown.classList.contains('open') && savedSearchInput) {
+        setTimeout(() => savedSearchInput.focus(), 20);
+      }
+    });
+  }
+
+  if (savedMenu) {
+    savedMenu.addEventListener('click', (e) => e.stopPropagation());
+  }
+
+  if (savedSearchInput) {
+    savedSearchInput.addEventListener('input', renderSavedScriptsList);
+  }
+
+  if (btnSaveScript) {
+    btnSaveScript.addEventListener('click', () => {
+      stopAutoDemo();
+      saveCurrentOrPrompt(false);
+    });
+  }
+
+  if (btnSaveAsNew) {
+    btnSaveAsNew.addEventListener('click', () => {
+      stopAutoDemo();
+      saveCurrentOrPrompt(true);
+    });
+  }
+
+  if (saveScriptForm) {
+    saveScriptForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = saveScriptNameInput.value.trim();
+      if (!name) return;
+      const code = sqlEditor.value;
+      const now = Date.now();
+      const newItem = {
+        id: `scr_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        code,
+        summary: summarizeScript(code, lastEvaluatedState),
+        createdAt: now,
+        updatedAt: now
+      };
+      const scripts = readSavedScripts();
+      scripts.unshift(newItem);
+      if (writeSavedScripts(scripts)) {
+        activeSavedId = newItem.id;
+        writeDraftNow();
+        renderSavedScriptsList();
+        updateActiveScriptIndicator();
+        closeSaveModal();
+        showTemporaryStatus(`تم حفظ «${name}» في محفوظاتك`, 'status-ok');
+      } else {
+        showTemporaryStatus('تعذر الحفظ — مساحة التخزين ممتلئة', 'status-warn');
+      }
+    });
+  }
+
+  if (btnCloseSaveModal) btnCloseSaveModal.addEventListener('click', closeSaveModal);
+  if (btnCancelSaveModal) btnCancelSaveModal.addEventListener('click', closeSaveModal);
+  if (saveScriptModal) {
+    saveScriptModal.addEventListener('click', (e) => {
+      if (e.target === saveScriptModal) closeSaveModal();
+    });
+  }
+
+  if (btnExportSql) {
+    btnExportSql.addEventListener('click', () => {
+      const scripts = readSavedScripts();
+      const active = activeSavedId ? scripts.find((s) => s.id === activeSavedId) : null;
+      exportSqlFile(sqlEditor.value, active ? active.name : null);
+    });
+  }
+
+  if (btnImportSql && sqlFileInput) {
+    btnImportSql.addEventListener('click', () => {
+      sqlFileInput.value = '';
+      sqlFileInput.click();
+    });
+    sqlFileInput.addEventListener('change', () => {
+      if (sqlFileInput.files && sqlFileInput.files[0]) {
+        importSqlFile(sqlFileInput.files[0]);
+      }
+    });
+  }
+
+  if (editorWrapper) {
+    editorWrapper.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      editorWrapper.classList.add('drag-over');
+    });
+    editorWrapper.addEventListener('dragleave', () => {
+      editorWrapper.classList.remove('drag-over');
+    });
+    editorWrapper.addEventListener('drop', (e) => {
+      e.preventDefault();
+      editorWrapper.classList.remove('drag-over');
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) importSqlFile(file);
+    });
+  }
+
   document.addEventListener('click', () => {
     btnLoadPreset.parentElement.classList.remove('open');
+    if (savedDropdown) savedDropdown.classList.remove('open');
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      stopAutoDemo();
+      saveCurrentOrPrompt(e.shiftKey);
+    } else if (mod && e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      if (sqlFileInput) {
+        sqlFileInput.value = '';
+        sqlFileInput.click();
+      }
+    } else if (e.key === 'Escape') {
+      if (saveScriptModal && !saveScriptModal.classList.contains('hidden')) {
+        closeSaveModal();
+      } else {
+        btnLoadPreset.parentElement.classList.remove('open');
+        if (savedDropdown) savedDropdown.classList.remove('open');
+      }
+    }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    writeDraftNow();
   });
 
   presetMenu.querySelectorAll('.dropdown-item').forEach((item) => {
@@ -1278,6 +1778,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       if (PRESETS[key]) {
         stopAutoDemo();
         resetVisualState();
+        activeSavedId = null;
         sqlEditor.value = PRESETS[key];
         processEditorInput();
       }
@@ -1331,14 +1832,28 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     applyTheme(isCurrentlyLight ? 'dark' : 'light');
   });
 
-  // Load preset from URL query (?preset=students) if navigated from Home page
+  // Load preset from URL query (?preset=students) or restore auto-saved draft
   const urlParams = new URLSearchParams(window.location.search);
   const initialPreset = urlParams.get('preset');
   if (initialPreset && PRESETS[initialPreset]) {
     sqlEditor.value = PRESETS[initialPreset];
+  } else {
+    const draft = readDraft();
+    if (draft && draft.code) {
+      sqlEditor.value = draft.code;
+      const scripts = readSavedScripts();
+      if (draft.activeSavedId && scripts.some((s) => s.id === draft.activeSavedId)) {
+        activeSavedId = draft.activeSavedId;
+      }
+      if (autosaveHint) {
+        autosaveHint.textContent = 'تم استرجاع آخر جلسة';
+        autosaveHint.classList.remove('hidden');
+      }
+    }
   }
 
   // Initial render
-  processEditorInput();
+  renderSavedScriptsList();
+  processEditorInput(true);
 })();
 

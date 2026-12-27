@@ -57,6 +57,46 @@
         </div>
       </div>
 
+      <button class="btn btn-secondary" id="btnSaveScript" title="حفظ الأوامر الحالية (Ctrl+S)">
+        <span class="material-symbols-rounded">save</span>
+        <span>حفظ</span>
+      </button>
+
+      <div class="dropdown" id="savedDropdown">
+        <button class="btn btn-secondary" id="btnSavedScripts" title="قواعدي واستعلاماتي المحفوظة">
+          <span class="material-symbols-rounded">bookmarks</span>
+          <span>محفوظاتي</span>
+          <span class="saved-count-badge" id="savedCountBadge">0</span>
+          <span class="material-symbols-rounded caret">expand_more</span>
+        </button>
+        <div class="dropdown-menu saved-menu" id="savedMenu">
+          <div class="saved-menu-header">
+            <strong>قواعدي واستعلاماتي</strong>
+            <button type="button" class="saved-new-btn" id="btnSaveAsNew" title="حفظ بنسخة جديدة (Ctrl+Shift+S)">
+              <span class="material-symbols-rounded">add</span>
+              <span>حفظ جديد</span>
+            </button>
+          </div>
+          <div class="saved-search-wrap">
+            <span class="material-symbols-rounded">search</span>
+            <input type="text" id="savedSearchInput" class="saved-search-input" placeholder="ابحث في المحفوظات..." />
+          </div>
+          <div class="saved-list" id="savedList"></div>
+        </div>
+      </div>
+
+      <div class="topbar-divider" aria-hidden="true"></div>
+
+      <button class="btn-icon-only" id="btnImportSql" title="استيراد ملف SQL (.sql) (Ctrl+O)" aria-label="استيراد ملف SQL">
+        <span class="material-symbols-rounded">upload_file</span>
+      </button>
+
+      <button class="btn-icon-only" id="btnExportSql" title="تصدير كملف .sql" aria-label="تصدير ملف SQL">
+        <span class="material-symbols-rounded">download</span>
+      </button>
+
+      <input type="file" id="sqlFileInput" accept=".sql,.txt,text/plain" hidden />
+
       <div class="topbar-divider" aria-hidden="true"></div>
 
       <button class="btn-icon-only" id="btnThemeToggle" title="تبديل الوضع الداكن / الفاتح" aria-label="تبديل الوضع">
@@ -182,10 +222,48 @@ CREATE TABLE students (
       <div class="editor-status" id="editorStatus">
         <span class="material-symbols-rounded status-icon">info</span>
         <span class="status-text" id="statusText">جاهز — اكتب استعلاماً ليتم بناؤه صورياً</span>
-        <span class="tab-hint hidden" id="tabHint"><kbd>Tab</kbd> للإكمال التلقائي</span>
+        <div class="editor-status-meta">
+          <span class="saved-pill hidden" id="activeScriptBadge" title="الاستعلام المحفوظ المفتوح حالياً"></span>
+          <span class="autosave-hint hidden" id="autosaveHint"></span>
+          <span class="tab-hint hidden" id="tabHint"><kbd>Tab</kbd> للإكمال التلقائي</span>
+        </div>
       </div>
     </section>
   </main>
+
+  <!-- Save Script Modal -->
+  <div class="modal-backdrop hidden" id="saveScriptModal" role="dialog" aria-modal="true" aria-labelledby="saveModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <span class="material-symbols-rounded">bookmark_add</span>
+          <h3 id="saveModalTitle">حفظ القاعدة / الاستعلام</h3>
+        </div>
+        <button class="btn-icon-only modal-close-btn" id="btnCloseSaveModal" type="button" aria-label="إغلاق">
+          <span class="material-symbols-rounded">close</span>
+        </button>
+      </div>
+      <form id="saveScriptForm" class="modal-body">
+        <label class="modal-label" for="saveScriptNameInput">اسم الحفظ</label>
+        <input
+          type="text"
+          id="saveScriptNameInput"
+          class="modal-input"
+          maxlength="80"
+          placeholder="مثال: قاعدة بيانات الجامعة"
+          required
+        />
+        <p class="modal-hint">يُحفظ داخل مكتبة «محفوظاتي» للرجوع إليه في أي وقت، كما يمكنك تصديره كملف <code>.sql</code>.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="btnCancelSaveModal">إلغاء</button>
+          <button type="submit" class="btn btn-accent">
+            <span class="material-symbols-rounded">save</span>
+            <span>حفظ</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <script src="sql-engine.js"></script>
   <script src="app.js"></script>
