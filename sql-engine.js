@@ -7,12 +7,20 @@
   'use strict';
 
   const DATA_TYPES = new Set([
-    'INT', 'INTEGER', 'BIGINT', 'SMALLINT', 'TINYINT',
-    'VARCHAR', 'CHAR', 'NVARCHAR', 'TEXT', 'STRING',
-    'DECIMAL', 'NUMERIC', 'FLOAT', 'DOUBLE', 'REAL',
+    'INT', 'INTEGER', 'BIGINT', 'SMALLINT', 'TINYINT', 'MEDIUMINT',
+    'INT2', 'INT4', 'INT8',
+    'VARCHAR', 'VARCHAR2', 'CHAR', 'NCHAR', 'NVARCHAR', 'NVARCHAR2',
+    'TEXT', 'TINYTEXT', 'MEDIUMTEXT', 'LONGTEXT', 'NTEXT', 'CLOB', 'NCLOB', 'STRING',
+    'DECIMAL', 'DEC', 'NUMERIC', 'FIXED', 'FLOAT', 'FLOAT4', 'FLOAT8', 'DOUBLE', 'REAL',
+    'MONEY', 'SMALLMONEY',
     'BOOLEAN', 'BOOL', 'BIT',
-    'DATE', 'DATETIME', 'TIMESTAMP', 'TIME', 'YEAR',
-    'SERIAL', 'JSON', 'BLOB'
+    'DATE', 'DATETIME', 'DATETIME2', 'SMALLDATETIME', 'DATETIMEOFFSET',
+    'TIMESTAMP', 'TIMESTAMPTZ', 'TIME', 'TIMETZ', 'YEAR', 'INTERVAL',
+    'SERIAL', 'BIGSERIAL', 'SMALLSERIAL',
+    'JSON', 'JSONB', 'XML', 'BLOB', 'TINYBLOB', 'MEDIUMBLOB', 'LONGBLOB',
+    'BINARY', 'VARBINARY', 'BYTEA',
+    'ENUM', 'SET', 'UUID', 'UNIQUEIDENTIFIER', 'INET', 'CIDR', 'MACADDR',
+    'GEOMETRY', 'POINT', 'POLYGON'
   ]);
 
   const VALID_SQL_FUNCTIONS = new Set([
@@ -23,9 +31,11 @@
     'ROUND', 'CEIL', 'CEILING', 'FLOOR', 'ABS', 'MOD', 'POWER', 'POW', 'SQRT',
     'RAND', 'TRUNCATE', 'SIGN',
     'NOW', 'CURRENT_DATE', 'CURRENT_TIME', 'CURRENT_TIMESTAMP', 'CURDATE', 'CURTIME',
-    'DATE', 'YEAR', 'MONTH', 'DAY', 'HOUR', 'MINUTE', 'SECOND',
-    'DATEDIFF', 'DATE_ADD', 'DATE_SUB', 'DATE_FORMAT', 'EXTRACT',
-    'COALESCE', 'IFNULL', 'NULLIF', 'IF', 'CAST', 'CONVERT',
+    'LOCALTIME', 'LOCALTIMESTAMP', 'UTC_DATE', 'UTC_TIME', 'UTC_TIMESTAMP',
+    'GETDATE', 'SYSDATE', 'UNIX_TIMESTAMP', 'FROM_UNIXTIME', 'STR_TO_DATE',
+    'DATE', 'DATETIME', 'TIMESTAMP', 'TIME', 'YEAR', 'MONTH', 'DAY', 'HOUR', 'MINUTE', 'SECOND',
+    'DATEDIFF', 'TIMEDIFF', 'TIMESTAMPDIFF', 'TIMESTAMPADD', 'DATE_ADD', 'DATE_SUB', 'DATE_FORMAT', 'EXTRACT',
+    'COALESCE', 'IFNULL', 'ISNULL', 'NVL', 'NULLIF', 'IF', 'IIF', 'CAST', 'CONVERT', 'UUID',
     'ROW_NUMBER', 'RANK', 'DENSE_RANK', 'LAG', 'LEAD', 'FIRST_VALUE', 'LAST_VALUE'
   ]);
 
@@ -97,7 +107,8 @@
         statements.push({
           text: trimmed,
           startOffset: start + leadingSpaces,
-          complete
+          complete,
+          hasTrailingSpace: /\s$/.test(raw)
         });
       }
     }
@@ -218,6 +229,98 @@
     return name.trim().replace(/^[`"[]|[`"\]]$/g, '');
   }
 
+  function formatLocalTimestamp(d) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function formatLocalDate(d) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function formatLocalTime(d) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function generatePseudoUuid() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = Math.floor(Math.random() * 16);
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  function unwrapOuterParens(expr) {
+    let s = (expr || '').trim();
+    while (s.startsWith('(') && s.endsWith(')')) {
+      let depth = 0;
+      let inSingle = false;
+      let inDouble = false;
+      let wrapsWhole = true;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (!inDouble && ch === "'" && s[i - 1] !== '\\') inSingle = !inSingle;
+        else if (!inSingle && ch === '"' && s[i - 1] !== '\\') inDouble = !inDouble;
+        else if (!inSingle && !inDouble) {
+          if (ch === '(') depth++;
+          else if (ch === ')') {
+            depth--;
+            if (depth === 0 && i < s.length - 1) {
+              wrapsWhole = false;
+              break;
+            }
+          }
+        }
+      }
+      if (!wrapsWhole) break;
+      s = s.slice(1, -1).trim();
+    }
+    return s;
+  }
+
+  function isDynamicSqlExpr(raw) {
+    if (typeof raw !== 'string') return false;
+    const s = unwrapOuterParens(raw).replace(/\s*\(\s*\d*\s*\)$/, '').trim().toUpperCase();
+    return [
+      'CURRENT_TIMESTAMP', 'NOW', 'LOCALTIMESTAMP', 'GETDATE', 'SYSDATE', 'UTC_TIMESTAMP',
+      'CURRENT_DATE', 'CURDATE', 'UTC_DATE',
+      'CURRENT_TIME', 'CURTIME', 'LOCALTIME', 'UTC_TIME',
+      'UUID'
+    ].includes(s);
+  }
+
+  function evaluateDynamicExpr(raw) {
+    const s = unwrapOuterParens(String(raw)).replace(/\s*\(\s*\d*\s*\)$/, '').trim().toUpperCase();
+    const now = new Date();
+    switch (s) {
+      case 'CURRENT_TIMESTAMP':
+      case 'NOW':
+      case 'LOCALTIMESTAMP':
+      case 'GETDATE':
+      case 'SYSDATE':
+        return formatLocalTimestamp(now);
+      case 'UTC_TIMESTAMP':
+        return now.toISOString().slice(0, 19).replace('T', ' ');
+      case 'CURRENT_DATE':
+      case 'CURDATE':
+        return formatLocalDate(now);
+      case 'UTC_DATE':
+        return now.toISOString().slice(0, 10);
+      case 'CURRENT_TIME':
+      case 'CURTIME':
+      case 'LOCALTIME':
+        return formatLocalTime(now);
+      case 'UTC_TIME':
+        return now.toISOString().slice(11, 19);
+      case 'UUID':
+        return generatePseudoUuid();
+      default:
+        return null;
+    }
+  }
+
   function parseLiteral(raw) {
     if (raw === undefined || raw === null) return null;
     const s = raw.trim();
@@ -231,6 +334,83 @@
       return Number(s);
     }
     return s;
+  }
+
+  function parseValueOrDynamic(raw) {
+    if (raw === undefined || raw === null) return null;
+    const trimmed = raw.trim();
+    const isQuoted =
+      (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+      (trimmed.startsWith('"') && trimmed.endsWith('"'));
+    if (!isQuoted && isDynamicSqlExpr(trimmed)) {
+      return evaluateDynamicExpr(trimmed);
+    }
+    return parseLiteral(trimmed);
+  }
+
+  function resolveColumnDefault(col) {
+    if (!col || !col.constraints || col.constraints.defaultValue === undefined) {
+      return null;
+    }
+    const defVal = col.constraints.defaultValue;
+    if (col.constraints.defaultIsDynamic && typeof defVal === 'string') {
+      return evaluateDynamicExpr(defVal);
+    }
+    return defVal;
+  }
+
+  function extractDefaultExpression(rest) {
+    const m = rest.match(/\bDEFAULT\s+/i);
+    if (!m) return null;
+    let i = m.index + m[0].length;
+    while (i < rest.length && /\s/.test(rest[i])) i++;
+    if (i >= rest.length) return null;
+
+    const ch = rest[i];
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      let j = i + 1;
+      while (j < rest.length) {
+        if (rest[j] === '\\') {
+          j += 2;
+          continue;
+        }
+        if (rest[j] === quote) {
+          j++;
+          break;
+        }
+        j++;
+      }
+      return rest.slice(i, j);
+    }
+
+    if (ch === '(') {
+      let depth = 0;
+      let inSingle = false;
+      let inDouble = false;
+      let j = i;
+      while (j < rest.length) {
+        const c = rest[j];
+        if (!inDouble && c === "'" && rest[j - 1] !== '\\') inSingle = !inSingle;
+        else if (!inSingle && c === '"' && rest[j - 1] !== '\\') inDouble = !inDouble;
+        else if (!inSingle && !inDouble) {
+          if (c === '(') depth++;
+          else if (c === ')') {
+            depth--;
+            if (depth === 0) {
+              j++;
+              break;
+            }
+          }
+        }
+        j++;
+      }
+      return rest.slice(i, j);
+    }
+
+    // Bare token or function call like CURRENT_TIMESTAMP, CURRENT_TIMESTAMP(6), NOW(), -1, TRUE
+    const fnOrWord = rest.slice(i).match(/^(?:[A-Za-z_][A-Za-z0-9_]*\s*\([^)]*\)|\S+)/);
+    return fnOrWord ? fnOrWord[0] : null;
   }
 
   function parseColumnDefinition(defStr) {
@@ -249,15 +429,29 @@
     const name = unquoteIdent(nameMatch[1]);
     let rest = (nameMatch[2] || '').trim();
 
-    // Extract data type (e.g. VARCHAR(100), DECIMAL(10, 2), INT)
+    // Extract data type (supports multi-word types like DOUBLE PRECISION, TIMESTAMP WITH TIME ZONE, CHARACTER VARYING(50), VARCHAR2(50), DATETIME2)
     let type = '...';
-    const typeMatch = rest.match(/^([A-Za-z]+(?:\s*\([^)]*\))?)\s*(.*)$/s);
-    if (typeMatch) {
-      const baseType = typeMatch[1].split('(')[0].toUpperCase();
-      if (DATA_TYPES.has(baseType)) {
-        type = typeMatch[1].toUpperCase().replace(/\s+/g, '');
-        rest = (typeMatch[2] || '').trim();
+    const multiWordMatch = rest.match(
+      /^(TIMESTAMP(?:\s*\([^)]*\))?\s+WITH(?:OUT)?\s+TIME\s+ZONE|TIME(?:\s*\([^)]*\))?\s+WITH(?:OUT)?\s+TIME\s+ZONE|DOUBLE\s+PRECISION|CHARACTER\s+VARYING(?:\s*\([^)]*\))?|NATIONAL\s+(?:VARCHAR|CHAR)(?:\s*\([^)]*\))?)\s*(.*)$/is
+    );
+    if (multiWordMatch) {
+      type = multiWordMatch[1].toUpperCase().replace(/\s+/g, ' ').replace(/\s*\(\s*/g, '(').replace(/\s*\)\s*/g, ')');
+      rest = (multiWordMatch[2] || '').trim();
+    } else {
+      const typeMatch = rest.match(/^([A-Za-z][A-Za-z0-9_]*(?:\s*\([^)]*\))?)\s*(.*)$/s);
+      if (typeMatch) {
+        const baseType = typeMatch[1].split('(')[0].toUpperCase();
+        if (DATA_TYPES.has(baseType)) {
+          type = typeMatch[1].toUpperCase().replace(/\s+/g, '');
+          rest = (typeMatch[2] || '').trim();
+        }
       }
+    }
+
+    // Consume optional numeric type modifiers (UNSIGNED, SIGNED, ZEROFILL)
+    const modMatch = rest.match(/^((?:UNSIGNED|SIGNED|ZEROFILL)(?:\s+(?:UNSIGNED|SIGNED|ZEROFILL))*)\s*(.*)$/is);
+    if (modMatch && type !== '...') {
+      rest = (modMatch[2] || '').trim();
     }
 
     const upperRest = rest.toUpperCase();
@@ -265,14 +459,31 @@
       pk: /\bPRIMARY\s+KEY\b/i.test(upperRest),
       notNull: /\bNOT\s+NULL\b/i.test(upperRest),
       unique: /\bUNIQUE\b/i.test(upperRest),
-      autoIncrement: /\bAUTO_INCREMENT\b|\bAUTOINCREMENT\b/i.test(upperRest) || type === 'SERIAL',
+      autoIncrement: /\bAUTO_INCREMENT\b|\bAUTOINCREMENT\b|\bIDENTITY\b/i.test(upperRest) ||
+        type === 'SERIAL' || type === 'BIGSERIAL' || type === 'SMALLSERIAL',
       defaultValue: undefined,
+      defaultIsDynamic: false,
+      onUpdateDynamic: null,
       fk: null
     };
 
-    const defMatch = rest.match(/\bDEFAULT\s+('[^']*'|"[^"]*"|\S+)/i);
-    if (defMatch) {
-      constraints.defaultValue = parseLiteral(defMatch[1]);
+    const rawDefault = extractDefaultExpression(rest);
+    if (rawDefault !== null) {
+      const unwrapped = unwrapOuterParens(rawDefault);
+      const isQuoted =
+        (unwrapped.startsWith("'") && unwrapped.endsWith("'")) ||
+        (unwrapped.startsWith('"') && unwrapped.endsWith('"'));
+      if (!isQuoted && isDynamicSqlExpr(unwrapped)) {
+        constraints.defaultValue = unwrapped.toUpperCase();
+        constraints.defaultIsDynamic = true;
+      } else {
+        constraints.defaultValue = parseLiteral(unwrapped);
+      }
+    }
+
+    const onUpdateMatch = rest.match(/\bON\s+UPDATE\s+([A-Za-z_][A-Za-z0-9_]*(?:\s*\([^)]*\))?)/i);
+    if (onUpdateMatch && isDynamicSqlExpr(onUpdateMatch[1])) {
+      constraints.onUpdateDynamic = onUpdateMatch[1].toUpperCase();
     }
 
     const fkMatch = rest.match(/\bREFERENCES\s+([`"\[]?[\w\u0600-\u06FF.]+[`"\]]?)\s*\(([^)]+)\)/i);
@@ -296,6 +507,7 @@
       /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?(?:\.[`"\[]?[\w\u0600-\u06FF]+[`"\]]?)?)\s*(?:\(([\s\S]*))?$/i
     );
     if (!headerMatch) return null;
+    if (!isComplete && headerMatch[2] === undefined) return null;
 
     const rawName = headerMatch[1];
     const tableName = unquoteIdent(rawName.includes('.') ? rawName.split('.').pop() : rawName);
@@ -333,7 +545,17 @@
 
     if (body.trim()) {
       const parts = splitTopLevelCommas(body);
-      for (const part of parts) {
+      for (let pIdx = 0; pIdx < parts.length; pIdx++) {
+        const part = parts[pIdx];
+        const isLastPart = pIdx === parts.length - 1;
+        const nameStillTyping =
+          isLastPart &&
+          !isComplete &&
+          !hasClosingParen &&
+          !/[,)\s]$/.test(body) &&
+          !/\s/.test(part);
+        if (nameStillTyping) continue;
+
         const parsed = parseColumnDefinition(part);
         if (!parsed) continue;
         if (parsed.tableConstraint) {
@@ -408,6 +630,78 @@
       return { type: 'ALTER', tableName: table.name };
     }
 
+    const setDefaultMatch = stmtText.match(
+      /^ALTER\s+TABLE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)\s+ALTER\s+(?:COLUMN\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)\s+(SET\s+DEFAULT\s+[\s\S]+|DROP\s+DEFAULT)$/i
+    );
+    if (setDefaultMatch) {
+      const table = tables.get(unquoteIdent(setDefaultMatch[1]).toLowerCase());
+      if (!table) return { type: 'ERROR', message: `الجدول ${unquoteIdent(setDefaultMatch[1])} غير موجود` };
+      const colName = unquoteIdent(setDefaultMatch[2]).toLowerCase();
+      const col = table.columns.find((c) => c.name.toLowerCase() === colName);
+      if (col) {
+        if (/^DROP\s+DEFAULT$/i.test(setDefaultMatch[3].trim())) {
+          col.constraints.defaultValue = undefined;
+          col.constraints.defaultIsDynamic = false;
+        } else {
+          const rawDefault = extractDefaultExpression('DEFAULT ' + setDefaultMatch[3].replace(/^SET\s+DEFAULT\s+/i, ''));
+          if (rawDefault !== null) {
+            const unwrapped = unwrapOuterParens(rawDefault);
+            const isQuoted =
+              (unwrapped.startsWith("'") && unwrapped.endsWith("'")) ||
+              (unwrapped.startsWith('"') && unwrapped.endsWith('"'));
+            if (!isQuoted && isDynamicSqlExpr(unwrapped)) {
+              col.constraints.defaultValue = unwrapped.toUpperCase();
+              col.constraints.defaultIsDynamic = true;
+            } else {
+              col.constraints.defaultValue = parseLiteral(unwrapped);
+              col.constraints.defaultIsDynamic = false;
+            }
+          }
+        }
+      }
+      return { type: 'ALTER', tableName: table.name };
+    }
+
+    const modifyMatch = stmtText.match(
+      /^ALTER\s+TABLE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)\s+(?:MODIFY|ALTER)\s+(?:COLUMN\s+)?([\s\S]+)$/i
+    );
+    if (modifyMatch) {
+      const table = tables.get(unquoteIdent(modifyMatch[1]).toLowerCase());
+      if (!table) return { type: 'ERROR', message: `الجدول ${unquoteIdent(modifyMatch[1])} غير موجود` };
+      const newCol = parseColumnDefinition(modifyMatch[2]);
+      if (newCol && !newCol.tableConstraint) {
+        const idx = table.columns.findIndex((c) => c.name.toLowerCase() === newCol.name.toLowerCase());
+        if (idx !== -1) {
+          table.columns[idx] = newCol;
+        }
+        return { type: 'ALTER', tableName: table.name };
+      }
+    }
+
+    const changeMatch = stmtText.match(
+      /^ALTER\s+TABLE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)\s+CHANGE\s+(?:COLUMN\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)\s+([\s\S]+)$/i
+    );
+    if (changeMatch) {
+      const table = tables.get(unquoteIdent(changeMatch[1]).toLowerCase());
+      if (!table) return { type: 'ERROR', message: `الجدول ${unquoteIdent(changeMatch[1])} غير موجود` };
+      const oldName = unquoteIdent(changeMatch[2]);
+      const newCol = parseColumnDefinition(changeMatch[3]);
+      if (newCol && !newCol.tableConstraint) {
+        const idx = table.columns.findIndex((c) => c.name.toLowerCase() === oldName.toLowerCase());
+        if (idx !== -1) {
+          const prevName = table.columns[idx].name;
+          table.columns[idx] = newCol;
+          if (prevName !== newCol.name) {
+            table.rows.forEach((r) => {
+              r[newCol.name] = r[prevName];
+              delete r[prevName];
+            });
+          }
+        }
+        return { type: 'ALTER', tableName: table.name };
+      }
+    }
+
     const addMatch = stmtText.match(
       /^ALTER\s+TABLE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)\s+ADD\s+(?:COLUMN\s+)?([\s\S]+)$/i
     );
@@ -419,9 +713,8 @@
         const exists = table.columns.some((c) => c.name.toLowerCase() === col.name.toLowerCase());
         if (!exists) {
           table.columns.push(col);
-          const defVal = col.constraints.defaultValue !== undefined ? col.constraints.defaultValue : null;
           table.rows.forEach((r) => {
-            r[col.name] = defVal;
+            r[col.name] = col.constraints.defaultValue !== undefined ? resolveColumnDefault(col) : null;
           });
         }
         return { type: 'ALTER', tableName: table.name };
@@ -464,8 +757,10 @@
         }
         if (depth === 0) {
           const tupleBody = valuesStr.slice(start, i - 1);
+          const rawValues = splitTopLevelCommas(tupleBody);
           tuples.push({
-            values: splitTopLevelCommas(tupleBody).map(parseLiteral),
+            values: rawValues.map(parseValueOrDynamic),
+            rawValues,
             start: baseOffset + tupleStart,
             end: baseOffset + i
           });
@@ -538,7 +833,7 @@
       const row = {};
       for (const col of table.columns) {
         if (col.constraints.defaultValue !== undefined) {
-          row[col.name] = col.constraints.defaultValue;
+          row[col.name] = resolveColumnDefault(col);
         } else {
           row[col.name] = null;
         }
@@ -547,7 +842,14 @@
       specifiedCols.forEach((colName, idx) => {
         const targetCol = table.columns.find((c) => c.name.toLowerCase() === colName.toLowerCase());
         if (targetCol && idx < vals.length) {
-          row[targetCol.name] = vals[idx];
+          const rawToken = (tuple.rawValues && tuple.rawValues[idx] !== undefined)
+            ? tuple.rawValues[idx].trim()
+            : '';
+          if (/^DEFAULT$/i.test(rawToken)) {
+            row[targetCol.name] = resolveColumnDefault(targetCol);
+          } else {
+            row[targetCol.name] = vals[idx];
+          }
         }
       });
 
@@ -712,7 +1014,7 @@
         if (/^NULL$/i.test(tok.val)) return null;
         if (/^TRUE$/i.test(tok.val)) return true;
         if (/^FALSE$/i.test(tok.val)) return false;
-        if (/^(NOW|CURRENT_DATE|CURDATE)$/i.test(tok.val)) return new Date().toISOString().slice(0, 10);
+        if (isDynamicSqlExpr(tok.val)) return evaluateDynamicExpr(tok.val);
         const rv = getRowVal(tok.val);
         return rv !== undefined ? rv : tok.val;
       }
@@ -755,13 +1057,30 @@
         case 'POW': return Math.pow(Number(a0), Number(a1));
         case 'MOD': return Number(a0) % Number(a1);
         case 'COALESCE':
-        case 'IFNULL': return args.find((v) => v !== null && v !== undefined) ?? null;
+        case 'IFNULL':
+        case 'ISNULL':
+        case 'NVL': return args.find((v) => v !== null && v !== undefined) ?? null;
         case 'NULLIF': return a0 === a1 ? null : a0;
+        case 'IF':
+        case 'IIF': return a0 ? a1 : a2;
         case 'NOW':
-        case 'CURRENT_TIMESTAMP': return new Date().toISOString().slice(0, 19).replace('T', ' ');
+        case 'CURRENT_TIMESTAMP':
+        case 'LOCALTIMESTAMP':
+        case 'GETDATE':
+        case 'SYSDATE': return formatLocalTimestamp(new Date());
+        case 'UTC_TIMESTAMP': return new Date().toISOString().slice(0, 19).replace('T', ' ');
         case 'CURRENT_DATE':
-        case 'CURDATE':
-        case 'DATE': return a0 ? String(a0).slice(0, 10) : new Date().toISOString().slice(0, 10);
+        case 'CURDATE': return formatLocalDate(new Date());
+        case 'UTC_DATE': return new Date().toISOString().slice(0, 10);
+        case 'CURRENT_TIME':
+        case 'CURTIME':
+        case 'LOCALTIME': return formatLocalTime(new Date());
+        case 'UTC_TIME': return new Date().toISOString().slice(11, 19);
+        case 'DATE': return a0 ? String(a0).slice(0, 10) : formatLocalDate(new Date());
+        case 'TIME': return a0 ? (String(a0).slice(11, 19) || String(a0).slice(0, 8)) : formatLocalTime(new Date());
+        case 'DATETIME':
+        case 'TIMESTAMP': return a0 ? String(a0) : formatLocalTimestamp(new Date());
+        case 'UUID': return generatePseudoUuid();
         case 'YEAR': return a0 ? new Date(a0).getFullYear() : new Date().getFullYear();
         case 'MONTH': return a0 ? new Date(a0).getMonth() + 1 : new Date().getMonth() + 1;
         case 'DAY': return a0 ? new Date(a0).getDate() : new Date().getDate();
@@ -920,9 +1239,11 @@
     const assignments = splitTopLevelCommas(match[2]).map((part) => {
       const eqIdx = part.indexOf('=');
       if (eqIdx === -1) return null;
+      const rawVal = part.slice(eqIdx + 1).trim();
       return {
         col: unquoteIdent(part.slice(0, eqIdx)),
-        val: parseLiteral(part.slice(eqIdx + 1))
+        rawVal,
+        val: parseValueOrDynamic(rawVal)
       };
     }).filter(Boolean);
 
@@ -930,9 +1251,22 @@
     let updated = 0;
     table.rows.forEach((row) => {
       if (evaluateWhere(whereClause, row)) {
+        const assignedCols = new Set();
         assignments.forEach((a) => {
           const targetCol = table.columns.find((c) => c.name.toLowerCase() === a.col.toLowerCase());
-          if (targetCol) row[targetCol.name] = a.val;
+          if (targetCol) {
+            assignedCols.add(targetCol.name.toLowerCase());
+            if (/^DEFAULT$/i.test(a.rawVal)) {
+              row[targetCol.name] = resolveColumnDefault(targetCol);
+            } else {
+              row[targetCol.name] = a.val;
+            }
+          }
+        });
+        table.columns.forEach((col) => {
+          if (col.constraints.onUpdateDynamic && !assignedCols.has(col.name.toLowerCase())) {
+            row[col.name] = evaluateDynamicExpr(col.constraints.onUpdateDynamic);
+          }
         });
         updated++;
       }
@@ -1146,6 +1480,9 @@
         activeSelect = null;
         const m = text.match(/^CREATE\s+DATABASE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i);
         if (m) {
+          if (!stmt.complete && !stmt.hasTrailingSpace) {
+            continue;
+          }
           const dbName = unquoteIdent(m[1]);
           const dbKey = dbName.toLowerCase();
           if (!databases.has(dbKey)) {
@@ -1170,7 +1507,7 @@
           if (databases.has(dbKey)) {
             activeDbKey = dbKey;
             lastAction = { type: 'USE_DB', dbName: databases.get(dbKey).name };
-          } else if (stmt.complete || /\s+$/i.test(text)) {
+          } else if (stmt.complete || stmt.hasTrailingSpace) {
             errors.push({
               ...findSpanInStmt(stmt, /^USE\s+([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i, 1),
               message: `قاعدة البيانات "${dbName}" غير موجودة — أنشئها أولاً عبر CREATE DATABASE`
