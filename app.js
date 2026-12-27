@@ -12,12 +12,18 @@
   const selectBanner = document.getElementById('selectBanner');
   const selectBannerText = document.getElementById('selectBannerText');
   const selectQueryPreview = document.getElementById('selectQueryPreview');
+  const btnToggleResults = document.getElementById('btnToggleResults');
+  const selectResultCard = document.getElementById('selectResultCard');
+  const selectResultTitle = document.getElementById('selectResultTitle');
+  const selectResultCount = document.getElementById('selectResultCount');
+  const selectResultTable = document.getElementById('selectResultTable');
   const editorStatus = document.getElementById('editorStatus');
   const statusText = document.getElementById('statusText');
   const tabHint = document.getElementById('tabHint');
 
   const btnAutoDemo = document.getElementById('btnAutoDemo');
   const btnEmptyDemo = document.getElementById('btnEmptyDemo');
+  const btnEmptyOracleLab = document.getElementById('btnEmptyOracleLab');
   const btnEmptySample = document.getElementById('btnEmptySample');
   const btnLoadPreset = document.getElementById('btnLoadPreset');
   const presetMenu = document.getElementById('presetMenu');
@@ -57,6 +63,7 @@
   let activeSavedId = null;
   let draftSaveTimer = null;
   let statusBannerTimer = null;
+  let forceShowResultTable = false;
   let lastEvaluatedState = { databases: [], activeDbName: null, tables: [], activeSelect: null, lastAction: null };
 
   function resetVisualState() {
@@ -67,6 +74,91 @@
   }
 
   const PRESETS = {
+    oracleLab: `-- جداول الملزمة العملية الكاملة (EMP, DEPT, SALGRADE, ITEM)
+CREATE DATABASE oracle_lab;
+USE oracle_lab;
+
+CREATE TABLE dept (
+  deptno NUMBER(2) PRIMARY KEY,
+  dname VARCHAR2(14) NOT NULL,
+  loc VARCHAR2(13)
+);
+
+CREATE TABLE emp (
+  empno NUMBER(4) PRIMARY KEY,
+  ename VARCHAR2(10) NOT NULL,
+  job VARCHAR2(9),
+  mgr NUMBER(4),
+  hiredate DATE,
+  sal NUMBER(7,2),
+  comm NUMBER(7,2),
+  deptno NUMBER(2) REFERENCES dept(deptno),
+  CONSTRAINT emp_mgr_fk FOREIGN KEY (mgr) REFERENCES emp(empno)
+);
+
+CREATE TABLE salgrade (
+  grade NUMBER PRIMARY KEY,
+  losal NUMBER,
+  hisal NUMBER
+);
+
+CREATE TABLE item (
+  order_id NUMBER,
+  item_id NUMBER,
+  product_id NUMBER,
+  actual_price NUMBER(7,2),
+  quantity NUMBER,
+  total NUMBER(9,2)
+);
+
+INSERT INTO dept (deptno, dname, loc) VALUES
+  (10, 'ACCOUNTING', 'NEW YORK'),
+  (20, 'RESEARCH', 'DALLAS'),
+  (30, 'SALES', 'CHICAGO'),
+  (40, 'OPERATIONS', 'BOSTON');
+
+INSERT INTO emp (empno, ename, job, mgr, hiredate, sal, comm, deptno) VALUES
+  (7839, 'KING', 'PRESIDENT', NULL, '17-11-1981', 5000, NULL, 10),
+  (7566, 'JONES', 'MANAGER', 7839, '02-04-1981', 2975, NULL, 20),
+  (7698, 'BLAKE', 'MANAGER', 7839, '01-05-1981', 2850, NULL, 30),
+  (7782, 'CLARK', 'MANAGER', 7839, '09-06-1981', 2450, NULL, 10),
+  (7788, 'SCOTT', 'ANALYST', 7566, '19-04-1987', 3000, NULL, 20),
+  (7902, 'FORD', 'ANALYST', 7566, '03-12-1981', 3000, NULL, 20),
+  (7369, 'SMITH', 'CLERK', 7902, '17-12-1980', 800, NULL, 20),
+  (7499, 'ALLEN', 'SALESMAN', 7698, '20-02-1981', 1600, 300, 30),
+  (7521, 'WARD', 'SALESMAN', 7698, '22-02-1981', 1250, 500, 30),
+  (7654, 'MARTIN', 'SALESMAN', 7698, '28-09-1981', 1250, 1400, 30),
+  (7844, 'TURNER', 'SALESMAN', 7698, '08-09-1981', 1500, 0, 30),
+  (7876, 'ADAMS', 'CLERK', 7788, '23-05-1987', 1100, NULL, 20),
+  (7900, 'JAMES', 'CLERK', 7698, '03-12-1981', 950, NULL, 30),
+  (7934, 'MILLER', 'CLERK', 7782, '23-01-1982', 1300, NULL, 10);
+
+INSERT INTO salgrade (grade, losal, hisal) VALUES
+  (1, 700, 1200),
+  (2, 1201, 1400),
+  (3, 1401, 2000),
+  (4, 2001, 3000),
+  (5, 3001, 9999);
+
+INSERT INTO item (order_id, item_id, product_id, actual_price, quantity, total) VALUES
+  (603, 1, 100860, 32, 7, 224),
+  (604, 1, 100890, 58, 3, 174),
+  (604, 2, 100861, 42, 2, 84),
+  (604, 3, 100860, 32, 12, 384),
+  (605, 1, 100861, 45, 100, 4500),
+  (605, 2, 100870, 2.8, 500, 1400),
+  (605, 3, 100890, 58, 5, 290),
+  (605, 4, 101860, 24, 50, 1200),
+  (605, 5, 101863, 9.5, 100, 950),
+  (605, 6, 102130, 3.4, 10, 34),
+  (606, 1, 102130, 3.4, 1, 3.4),
+  (616, 1, 102130, 3.4, 10, 34),
+  (617, 1, 100861, 45, 100, 4500),
+  (617, 2, 100870, 2.8, 500, 1400);
+
+-- جرب أي استعلام من الملزمة هنا:
+SELECT ename, job, sal, deptno FROM emp WHERE sal >= 1500 ORDER BY sal DESC;`,
+
     university: `-- 1. إنشاء قاعدة البيانات وتفعيلها
 CREATE DATABASE university_db;
 USE university_db;
@@ -153,32 +245,34 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
 
   const SQL_FUNCTIONS_LIST = [
     // Aggregate Functions
-    'COUNT(*)', 'COUNT(', 'SUM(', 'AVG(', 'MIN(', 'MAX(',
+    'COUNT(*)', 'COUNT(', 'SUM(', 'AVG(', 'MIN(', 'MAX(', 'STDDEV(', 'VARIANCE(',
     // String Functions
-    'CONCAT(', 'UPPER(', 'LOWER(', 'LENGTH(', 'CHAR_LENGTH(', 'SUBSTRING(', 'SUBSTR(',
+    'CONCAT(', 'UPPER(', 'LOWER(', 'INITCAP(', 'LENGTH(', 'CHAR_LENGTH(', 'SUBSTRING(', 'SUBSTR(',
     'TRIM(', 'LTRIM(', 'RTRIM(', 'REPLACE(', 'LEFT(', 'RIGHT(', 'REVERSE(', 'INSTR(', 'LPAD(', 'RPAD(',
     // Math / Numeric Functions
-    'ROUND(', 'CEIL(', 'CEILING(', 'FLOOR(', 'ABS(', 'MOD(', 'POWER(', 'POW(', 'SQRT(', 'RAND()', 'TRUNCATE(', 'SIGN(',
+    'ROUND(', 'TRUNC(', 'CEIL(', 'CEILING(', 'FLOOR(', 'ABS(', 'MOD(', 'POWER(', 'POW(', 'SQRT(', 'RAND()', 'TRUNCATE(', 'SIGN(',
     // Date & Time Functions
-    'NOW()', 'CURRENT_DATE', 'CURRENT_TIME', 'CURRENT_TIMESTAMP', 'CURDATE()', 'CURTIME()',
+    'SYSDATE', 'NOW()', 'CURRENT_DATE', 'CURRENT_TIME', 'CURRENT_TIMESTAMP', 'CURDATE()', 'CURTIME()',
     'LOCALTIME', 'LOCALTIMESTAMP', 'UTC_DATE()', 'UTC_TIME()', 'UTC_TIMESTAMP()',
-    'GETDATE()', 'SYSDATE()', 'UNIX_TIMESTAMP(', 'FROM_UNIXTIME(', 'STR_TO_DATE(',
+    'MONTHS_BETWEEN(', 'ADD_MONTHS(', 'NEXT_DAY(', 'LAST_DAY(',
+    'TO_CHAR(', 'TO_DATE(', 'TO_NUMBER(',
+    'GETDATE()', 'UNIX_TIMESTAMP(', 'FROM_UNIXTIME(', 'STR_TO_DATE(',
     'DATE(', 'DATETIME(', 'TIMESTAMP(', 'TIME(', 'YEAR(', 'MONTH(', 'DAY(', 'HOUR(', 'MINUTE(', 'SECOND(',
     'DATEDIFF(', 'TIMEDIFF(', 'TIMESTAMPDIFF(', 'TIMESTAMPADD(', 'DATE_ADD(', 'DATE_SUB(', 'DATE_FORMAT(', 'EXTRACT(',
     // Conditional / Null / Conversion
-    'COALESCE(', 'IFNULL(', 'ISNULL(', 'NVL(', 'NULLIF(', 'IF(', 'IIF(', 'CASE WHEN ', 'CAST(', 'CONVERT(', 'UUID()',
+    'COALESCE(', 'IFNULL(', 'ISNULL(', 'NVL(', 'NVL2(', 'DECODE(', 'NULLIF(', 'IF(', 'IIF(', 'CASE WHEN ', 'CAST(', 'CONVERT(', 'UUID()',
     // Window Functions
     'ROW_NUMBER() OVER (', 'RANK() OVER (', 'DENSE_RANK() OVER (', 'LAG(', 'LEAD(', 'FIRST_VALUE(', 'LAST_VALUE('
   ];
 
-  const SQL_KEYWORD_RE = /^(?:CREATE|DATABASE|USE|TABLE|IF|NOT|EXISTS|ALTER|ADD|DROP|COLUMN|MODIFY|CHANGE|INSERT|INTO|VALUES|SELECT|FROM|WHERE|AND|OR|IN|LIKE|IS|BETWEEN|ORDER|BY|ASC|DESC|LIMIT|UPDATE|SET|DELETE|AS|CASE|WHEN|THEN|ELSE|END|OVER|PARTITION|GROUP|HAVING|DISTINCT|JOIN|LEFT|RIGHT|INNER|OUTER|ON|WITH|WITHOUT|TIME|ZONE|PRECISION|CHARACTER|VARYING|NATIONAL)$/i;
+  const SQL_KEYWORD_RE = /^(?:CREATE|DATABASE|USE|TABLE|IF|NOT|EXISTS|ALTER|ADD|DROP|COLUMN|MODIFY|CHANGE|RENAME|TO|TRUNCATE|DESC|DESCRIBE|COMMIT|ROLLBACK|SAVEPOINT|INSERT|INTO|VALUES|SELECT|FROM|WHERE|AND|OR|IN|LIKE|IS|BETWEEN|ANY|SOME|ALL|ORDER|BY|ASC|DESC|LIMIT|UPDATE|SET|DELETE|AS|CASE|WHEN|THEN|ELSE|END|OVER|PARTITION|GROUP|HAVING|DISTINCT|JOIN|LEFT|RIGHT|INNER|OUTER|CROSS|ON|WITH|WITHOUT|TIME|ZONE|PRECISION|CHARACTER|VARYING|NATIONAL|DUAL)$/i;
   const SQL_CONSTRAINT_RE = /^(?:PRIMARY|FOREIGN|KEY|NULL|UNIQUE|AUTO_INCREMENT|AUTOINCREMENT|DEFAULT|REFERENCES|CONSTRAINT|CASCADE|RESTRICT|CHECK|SERIAL|BIGSERIAL|SMALLSERIAL|UNSIGNED|SIGNED|ZEROFILL|IDENTITY|COLLATE|COMMENT|GENERATED|ALWAYS)$/i;
-  const SQL_TYPE_RE = /^(?:INT|INTEGER|BIGINT|SMALLINT|TINYINT|MEDIUMINT|INT2|INT4|INT8|VARCHAR|VARCHAR2|CHAR|NCHAR|NVARCHAR|NVARCHAR2|TEXT|TINYTEXT|MEDIUMTEXT|LONGTEXT|NTEXT|CLOB|NCLOB|STRING|DECIMAL|DEC|NUMERIC|FIXED|FLOAT|FLOAT4|FLOAT8|DOUBLE|REAL|MONEY|SMALLMONEY|BOOLEAN|BOOL|BIT|DATE|DATETIME|DATETIME2|SMALLDATETIME|DATETIMEOFFSET|TIMESTAMP|TIMESTAMPTZ|TIME|TIMETZ|YEAR|INTERVAL|JSON|JSONB|XML|BLOB|TINYBLOB|MEDIUMBLOB|LONGBLOB|BINARY|VARBINARY|BYTEA|ENUM|SET|UUID|UNIQUEIDENTIFIER|INET|CIDR|MACADDR|GEOMETRY|POINT|POLYGON)$/i;
-  const SQL_FUNCTION_NAMES_RE = /^(?:COUNT|SUM|AVG|MIN|MAX|CONCAT|UPPER|UCASE|LOWER|LCASE|LENGTH|CHAR_LENGTH|LEN|SUBSTRING|SUBSTR|TRIM|LTRIM|RTRIM|REPLACE|LEFT|RIGHT|REVERSE|INSTR|LPAD|RPAD|ROUND|CEIL|CEILING|FLOOR|ABS|MOD|POWER|POW|SQRT|RAND|TRUNCATE|SIGN|NOW|CURRENT_DATE|CURRENT_TIME|CURRENT_TIMESTAMP|CURDATE|CURTIME|LOCALTIME|LOCALTIMESTAMP|UTC_DATE|UTC_TIME|UTC_TIMESTAMP|GETDATE|SYSDATE|UNIX_TIMESTAMP|FROM_UNIXTIME|STR_TO_DATE|DATE|DATETIME|TIMESTAMP|TIME|YEAR|MONTH|DAY|HOUR|MINUTE|SECOND|DATEDIFF|TIMEDIFF|TIMESTAMPDIFF|TIMESTAMPADD|DATE_ADD|DATE_SUB|DATE_FORMAT|EXTRACT|COALESCE|IFNULL|ISNULL|NVL|NULLIF|IF|IIF|CAST|CONVERT|UUID|ROW_NUMBER|RANK|DENSE_RANK|LAG|LEAD|FIRST_VALUE|LAST_VALUE)$/i;
+  const SQL_TYPE_RE = /^(?:INT|INTEGER|BIGINT|SMALLINT|TINYINT|MEDIUMINT|INT2|INT4|INT8|NUMBER|VARCHAR|VARCHAR2|CHAR|NCHAR|NVARCHAR|NVARCHAR2|TEXT|TINYTEXT|MEDIUMTEXT|LONGTEXT|NTEXT|LONG|CLOB|NCLOB|STRING|DECIMAL|DEC|NUMERIC|FIXED|FLOAT|FLOAT4|FLOAT8|DOUBLE|REAL|MONEY|SMALLMONEY|BOOLEAN|BOOL|BIT|DATE|DATETIME|DATETIME2|SMALLDATETIME|DATETIMEOFFSET|TIMESTAMP|TIMESTAMPTZ|TIME|TIMETZ|YEAR|INTERVAL|JSON|JSONB|XML|BLOB|TINYBLOB|MEDIUMBLOB|LONGBLOB|BINARY|VARBINARY|BYTEA|ENUM|SET|UUID|UNIQUEIDENTIFIER|INET|CIDR|MACADDR|GEOMETRY|POINT|POLYGON)$/i;
+  const SQL_FUNCTION_NAMES_RE = /^(?:COUNT|SUM|AVG|MIN|MAX|STDDEV|VARIANCE|CONCAT|UPPER|UCASE|LOWER|LCASE|INITCAP|LENGTH|CHAR_LENGTH|LEN|SUBSTRING|SUBSTR|TRIM|LTRIM|RTRIM|REPLACE|LEFT|RIGHT|REVERSE|INSTR|LPAD|RPAD|ROUND|TRUNC|CEIL|CEILING|FLOOR|ABS|MOD|POWER|POW|SQRT|RAND|TRUNCATE|SIGN|NOW|SYSDATE|CURRENT_DATE|CURRENT_TIME|CURRENT_TIMESTAMP|CURDATE|CURTIME|LOCALTIME|LOCALTIMESTAMP|UTC_DATE|UTC_TIME|UTC_TIMESTAMP|MONTHS_BETWEEN|ADD_MONTHS|NEXT_DAY|LAST_DAY|TO_CHAR|TO_DATE|TO_NUMBER|GETDATE|UNIX_TIMESTAMP|FROM_UNIXTIME|STR_TO_DATE|DATE|DATETIME|TIMESTAMP|TIME|YEAR|MONTH|DAY|HOUR|MINUTE|SECOND|DATEDIFF|TIMEDIFF|TIMESTAMPDIFF|TIMESTAMPADD|DATE_ADD|DATE_SUB|DATE_FORMAT|EXTRACT|COALESCE|IFNULL|ISNULL|NVL|NVL2|DECODE|NULLIF|IF|IIF|CAST|CONVERT|UUID|ROW_NUMBER|RANK|DENSE_RANK|LAG|LEAD|FIRST_VALUE|LAST_VALUE)$/i;
   const SQL_CALL_ONLY_AMBIGUOUS_RE = /^(?:DATE|TIME|YEAR|DATETIME|TIMESTAMP|LEFT|RIGHT|IF|CHAR)$/i;
 
   function highlightSQL(code) {
-    const tokenRegex = /(--[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'])*'|"(?:\\.|[^"])*"|\b[A-Za-z_][A-Za-z0-9_]*\b|\b\d+(?:\.\d+)?\b|[=<>!]+|\*)/gi;
+    const tokenRegex = /(--[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'])*'|"(?:\\.|[^"])*"|\b[A-Za-z_][A-Za-z0-9_]*\b|\b\d+(?:\.\d+)?\b|\|\||[=<>!]+|\*)/gi;
 
     let result = '';
     let lastIndex = 0;
@@ -206,7 +300,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
         result += `<span class="tok-fn">${escapeHtml(tok)}</span>`;
       } else if (SQL_KEYWORD_RE.test(tok)) {
         result += `<span class="tok-kw">${escapeHtml(tok)}</span>`;
-      } else if (/^[=<>!*]+$/.test(tok)) {
+      } else if (/^(?:\|\||[=<>!*]+)$/.test(tok)) {
         result += `<span class="tok-op">${escapeHtml(tok)}</span>`;
       } else {
         result += escapeHtml(tok);
@@ -285,6 +379,8 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     'TINYINT',
     'MEDIUMINT',
     'VARCHAR(50)',
+    'VARCHAR2(20)',
+    'NUMBER(7,2)',
     'CHAR(10)',
     'NVARCHAR(50)',
     'TEXT',
@@ -307,17 +403,24 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     'BLOB',
     'UUID',
     'ENUM(',
+    'CHECK (',
     'VALUES (',
     'WHERE ',
     'ORDER BY ',
     'GROUP BY ',
     'HAVING ',
     'DISTINCT ',
+    'DESC ',
+    'RENAME ',
+    'TRUNCATE TABLE ',
+    'COMMIT;',
+    'ROLLBACK;',
+    'SAVEPOINT ',
     'UPDATE ',
     'DELETE FROM ',
     'ALTER TABLE ',
     'ADD COLUMN ',
-    'MODIFY COLUMN ',
+    'MODIFY ',
     'DROP TABLE ',
     'LIMIT ',
     ...SQL_FUNCTIONS_LIST
@@ -516,6 +619,9 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
           ? (col.constraints.defaultValue ? 'TRUE' : 'FALSE')
           : String(col.constraints.defaultValue);
       badgesHtml += `<span class="attr-badge" title="DEFAULT"><span class="material-symbols-rounded badge-ico">push_pin</span> DEF: ${escapeHtml(defDisplay)}</span>`;
+    }
+    if (col.constraints.checkExpr) {
+      badgesHtml += `<span class="attr-badge" title="CHECK (${escapeHtml(col.constraints.checkExpr)})"><span class="material-symbols-rounded badge-ico">verified</span> CK</span>`;
     }
     if (col.constraints.fk) {
       const fkText = typeof col.constraints.fk === 'string'
@@ -855,6 +961,63 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
   }
   window.addEventListener('resize', drawAllRelationArrows);
 
+  function renderSelectResultCard(activeSelect) {
+    if (!selectResultCard || !selectResultTable) return;
+    if (!activeSelect || !activeSelect.resultColumns) {
+      selectResultCard.classList.add('hidden');
+      if (btnToggleResults) btnToggleResults.classList.add('hidden');
+      return;
+    }
+
+    if (btnToggleResults) {
+      if (activeSelect.needsResultTable) {
+        btnToggleResults.classList.add('hidden');
+      } else {
+        btnToggleResults.classList.remove('hidden');
+        btnToggleResults.textContent = forceShowResultTable ? 'إخفاء جدول النتائج' : 'عرض جدول النتائج';
+      }
+    }
+
+    const shouldShow = activeSelect.needsResultTable || forceShowResultTable;
+    if (!shouldShow) {
+      selectResultCard.classList.add('hidden');
+      return;
+    }
+
+    selectResultCard.classList.remove('hidden');
+    const rows = activeSelect.resultRows || [];
+    const cols = activeSelect.resultColumns || [];
+    if (selectResultTitle) {
+      selectResultTitle.textContent = activeSelect.isDescribe
+        ? `بنية جدول ${activeSelect.tableName} (DESC)`
+        : 'جدول نتائج الاستعلام';
+    }
+    if (selectResultCount) {
+      selectResultCount.textContent = rows.length === 1 ? 'صف واحد' : `${rows.length} صفوف`;
+    }
+
+    let html = '<thead><tr>';
+    cols.forEach((c) => {
+      html += `<th><div class="col-header-top"><span class="col-name">${escapeHtml(c)}</span></div></th>`;
+    });
+    html += '</tr></thead><tbody>';
+
+    if (rows.length === 0) {
+      html += `<tr><td colspan="${Math.max(1, cols.length)}" class="select-result-empty">no rows selected — لا توجد صفوف مطابقة</td></tr>`;
+    } else {
+      rows.forEach((r) => {
+        html += '<tr>';
+        cols.forEach((c) => {
+          const fmt = formatCellValue(r[c]);
+          html += `<td${fmt.isNull ? ' class="null-val"' : ''}>${escapeHtml(fmt.text)}</td>`;
+        });
+        html += '</tr>';
+      });
+    }
+    html += '</tbody>';
+    selectResultTable.innerHTML = html;
+  }
+
   function renderTables(state) {
     const { activeSelect, lastAction } = state;
     const databases = state.databases && state.databases.length > 0
@@ -875,10 +1038,11 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
         totalTables === 1 ? 'جدول واحد' : `${totalTables} جداول`;
     }
 
-    if (databases.length === 0) {
+    if (databases.length === 0 && !(activeSelect && activeSelect.resultColumns)) {
       emptyState.classList.remove('hidden');
       tablesGrid.innerHTML = '';
       selectBanner.classList.add('hidden');
+      renderSelectResultCard(null);
       prevSnapshot.clear();
       prevDbKeys.clear();
       lastVisualSig = '';
@@ -890,8 +1054,14 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
 
     if (activeSelect) {
       selectBanner.classList.remove('hidden');
-      const count = activeSelect.matchedRowIndices.size;
-      let msg = `استعلام SELECT: تم إضاءة ${count} ${count === 1 ? 'صف مطابق' : 'صفوف مطابقة'} في جدول ${activeSelect.tableName}`;
+      const count = activeSelect.isDescribe || activeSelect.isVirtual || activeSelect.needsResultTable
+        ? (activeSelect.resultRows ? activeSelect.resultRows.length : 0)
+        : activeSelect.matchedRowIndices.size;
+      let msg = activeSelect.isDescribe
+        ? `بنية جدول ${activeSelect.tableName}: ${count} ${count === 1 ? 'عمود' : 'أعمدة'}`
+        : activeSelect.needsResultTable
+          ? `نتائج الاستعلام: ${count} ${count === 1 ? 'صف' : 'صفوف'} مسترجعة`
+          : `استعلام SELECT: تم إضاءة ${count} ${count === 1 ? 'صف مطابق' : 'صفوف مطابقة'} في جدول ${activeSelect.tableName}`;
       if (activeSelect.aggregates && activeSelect.aggregates.length > 0) {
         const aggSummary = activeSelect.aggregates
           .map((a) => `${a.label} = ${a.value === null ? 'NULL' : a.value}`)
@@ -900,8 +1070,10 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       }
       selectBannerText.textContent = msg;
       selectQueryPreview.textContent = activeSelect.queryText;
+      renderSelectResultCard(activeSelect);
     } else {
       selectBanner.classList.add('hidden');
+      renderSelectResultCard(null);
     }
 
     const serializedSelect = activeSelect
@@ -1131,6 +1303,18 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       case 'DELETE':
         editorStatus.classList.add('status-ok');
         statusText.textContent = `تم تنفيذ الحذف على جدول "${lastAction.tableName}"`;
+        break;
+      case 'COMMIT':
+        editorStatus.classList.add('status-ok');
+        statusText.textContent = 'تم تثبيت المعاملة (COMMIT)';
+        break;
+      case 'ROLLBACK':
+        editorStatus.classList.add('status-ok');
+        statusText.textContent = 'تم التراجع عن التغييرات غير المثبتة (ROLLBACK)';
+        break;
+      case 'SAVEPOINT':
+        editorStatus.classList.add('status-ok');
+        statusText.textContent = `تم إنشاء نقطة حفظ "${lastAction.name}"`;
         break;
       case 'ERROR':
         editorStatus.classList.add('status-warn');
@@ -1607,6 +1791,23 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
 
   btnAutoDemo.addEventListener('click', startAutoDemo);
   btnEmptyDemo.addEventListener('click', startAutoDemo);
+
+  if (btnEmptyOracleLab) {
+    btnEmptyOracleLab.addEventListener('click', () => {
+      stopAutoDemo();
+      resetVisualState();
+      activeSavedId = null;
+      sqlEditor.value = PRESETS.oracleLab;
+      processEditorInput();
+    });
+  }
+
+  if (btnToggleResults) {
+    btnToggleResults.addEventListener('click', () => {
+      forceShowResultTable = !forceShowResultTable;
+      renderSelectResultCard(lastEvaluatedState.activeSelect);
+    });
+  }
 
   btnEmptySample.addEventListener('click', () => {
     stopAutoDemo();

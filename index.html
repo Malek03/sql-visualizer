@@ -38,6 +38,10 @@
           <span class="material-symbols-rounded caret">expand_more</span>
         </button>
         <div class="dropdown-menu" id="presetMenu">
+          <button class="dropdown-item" data-preset="oracleLab">
+            <strong>جداول الملزمة العملية (EMP, DEPT, SALGRADE, ITEM)</strong>
+            <small>جميع جداول وبيانات ملزمة أوراكل جاهزة للتنفيذ</small>
+          </button>
           <button class="dropdown-item" data-preset="university">
             <strong>قاعدة بيانات + ربط الجداول (علاقات)</strong>
             <small>CREATE DATABASE + USE + أسهم FOREIGN KEY</small>
@@ -131,6 +135,7 @@
           <span class="legend-item"><span class="attr-badge"><span class="material-symbols-rounded badge-ico">fingerprint</span> UQ</span> فريد</span>
           <span class="legend-item"><span class="attr-badge"><span class="material-symbols-rounded badge-ico">exposure_plus_1</span> AI</span> ترقيم تلقائي</span>
           <span class="legend-item"><span class="attr-badge"><span class="material-symbols-rounded badge-ico">push_pin</span> DEF</span> افتراضي</span>
+          <span class="legend-item"><span class="attr-badge"><span class="material-symbols-rounded badge-ico">verified</span> CK</span> شرط تحقق</span>
         </div>
       </div>
 
@@ -140,11 +145,28 @@
           <span class="material-symbols-rounded select-glow-icon">auto_awesome</span>
           <span id="selectBannerText">تم تحديد 0 صفوف مطابقة لاستعلام SELECT</span>
         </div>
-        <code class="select-query-preview" id="selectQueryPreview" dir="ltr"></code>
+        <div class="select-banner-actions">
+          <button type="button" class="btn-toggle-results hidden" id="btnToggleResults">عرض جدول النتائج</button>
+          <code class="select-query-preview" id="selectQueryPreview" dir="ltr"></code>
+        </div>
       </div>
 
       <!-- Visual Tables Container -->
       <div class="canvas-body" id="canvasBody">
+        <!-- Query Result Output Table (for joins, projections, functions, GROUP BY, ORDER BY, DUAL, DESC) -->
+        <div class="select-result-card hidden" id="selectResultCard">
+          <div class="select-result-header">
+            <div class="select-result-title">
+              <span class="material-symbols-rounded">table_rows</span>
+              <span id="selectResultTitle">نتيجة الاستعلام</span>
+            </div>
+            <span class="badge-count" id="selectResultCount">0 صفوف</span>
+          </div>
+          <div class="visual-table-scroll select-result-scroll">
+            <table class="visual-table" id="selectResultTable"></table>
+          </div>
+        </div>
+
         <div class="empty-state" id="emptyState">
           <div class="empty-illustration">
             <svg viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -162,6 +184,10 @@
             <button class="btn btn-accent" id="btnEmptyDemo">
               <span class="material-symbols-rounded">play_arrow</span>
               <span>تشغيل العرض التفاعلي</span>
+            </button>
+            <button class="btn btn-secondary" id="btnEmptyOracleLab">
+              <span class="material-symbols-rounded">school</span>
+              <span>تحميل جداول الملزمة (EMP &amp; DEPT)</span>
             </button>
             <button class="btn btn-secondary" id="btnEmptySample">
               <span class="material-symbols-rounded">table_view</span>
@@ -189,6 +215,30 @@
         </div>
       </div>
 
+      <div class="editor-tabs-bar" id="editorTabsBar">
+        <div class="editor-tabs-list" id="editorTabsList" role="tablist" aria-label="ملفات المحرر المفتوحة"></div>
+        <div class="editor-tabs-actions">
+          <button
+            type="button"
+            class="tab-add-btn query"
+            id="btnNewQueryTab"
+            title="فتح ملف جديد مخصص للاستعلامات فقط على جميع القواعد المفتوحة"
+          >
+            <span class="material-symbols-rounded">search</span>
+            <span>+ ملف استعلامات</span>
+          </button>
+          <button
+            type="button"
+            class="tab-add-btn schema"
+            id="btnNewSchemaTab"
+            title="فتح ملف جديد لإنشاء قاعدة بيانات وجداول (CREATE / INSERT)"
+          >
+            <span class="material-symbols-rounded">database</span>
+            <span>+ ملف قاعدة</span>
+          </button>
+        </div>
+      </div>
+
       <div class="editor-wrapper" dir="ltr">
         <div class="line-numbers" id="lineNumbers" aria-hidden="true">1</div>
         <div class="code-area">
@@ -197,6 +247,7 @@
           <pre class="ghost-highlight" id="ghostHighlight" aria-hidden="true"></pre>
           <textarea
             id="sqlEditor"
+            wrap="off"
             spellcheck="false"
             autocomplete="off"
             autocapitalize="off"

@@ -588,6 +588,35 @@ body {
   50% { opacity: 0.55; transform: scale(1.2); }
 }
 
+.select-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.btn-toggle-results {
+  font-family: var(--font-ui);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--select-banner-text);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-toggle-results:hover {
+  background: rgba(245, 158, 11, 0.28);
+}
+
+.btn-toggle-results.hidden {
+  display: none;
+}
+
 .select-query-preview {
   font-family: var(--font-mono);
   font-size: 0.76rem;
@@ -600,6 +629,53 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Query Result Output Card */
+.select-result-card {
+  margin: 0 0 18px;
+  background: var(--bg-card);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  border-radius: var(--radius-md);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.select-result-card.hidden {
+  display: none;
+}
+
+.select-result-header {
+  padding: 8px 14px;
+  background: var(--bg-card-header);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.select-result-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--select-banner-text);
+}
+
+.select-result-scroll {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.select-result-empty {
+  padding: 14px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  font-style: italic;
 }
 
 /* Canvas Body */
@@ -1163,7 +1239,7 @@ body {
 
 .line-numbers {
   width: 44px;
-  padding: 16px 8px;
+  padding: 16px 8px 28px;
   background: var(--bg-gutter);
   border-right: 1px solid var(--border-subtle);
   color: var(--text-muted);
@@ -1196,8 +1272,8 @@ body {
   font-size: 13.5px;
   line-height: 1.65;
   tab-size: 2;
-  white-space: pre-wrap;
-  word-wrap: break-word;
+  white-space: pre;
+  overflow-wrap: normal;
   overflow: auto;
   border: none;
   outline: none;
@@ -1678,6 +1754,207 @@ body {
   padding: 1px 5px;
   border-radius: 3px;
   border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+/* Editor Tabs Bar (Multi-File Workspace) */
+.editor-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--bg-pane-header);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  min-height: 40px;
+}
+
+.editor-tabs-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 1px;
+}
+
+.editor-tabs-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.editor-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  user-select: none;
+}
+
+.editor-tab:hover {
+  background: var(--bg-elevated-hover);
+  color: var(--text-primary);
+}
+
+.editor-tab.active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.14);
+}
+
+.editor-tab.active.is-query {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.5);
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.12);
+}
+
+.tab-role-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-family: var(--font-ui);
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tab-role-btn .material-symbols-rounded {
+  font-size: 0.78rem;
+}
+
+.tab-role-btn.schema {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: var(--accent);
+}
+
+.tab-role-btn.schema:hover {
+  background: rgba(56, 189, 248, 0.28);
+}
+
+.tab-role-btn.query {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.38);
+  color: var(--select-banner-text);
+}
+
+.tab-role-btn.query:hover {
+  background: rgba(245, 158, 11, 0.28);
+}
+
+.tab-name-label {
+  max-width: 145px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.tab-rename-input {
+  width: 120px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--accent);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  font-weight: 600;
+  outline: none;
+}
+
+.tab-err-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rose);
+  box-shadow: 0 0 6px rgba(244, 63, 94, 0.75);
+  flex-shrink: 0;
+}
+
+.tab-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.12s ease;
+}
+
+.tab-close-btn .material-symbols-rounded {
+  font-size: 0.88rem;
+}
+
+.tab-close-btn:hover {
+  background: rgba(244, 63, 94, 0.18);
+  color: var(--rose);
+}
+
+.tab-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.tab-add-btn .material-symbols-rounded {
+  font-size: 0.9rem;
+}
+
+.tab-add-btn.query {
+  border-color: rgba(245, 158, 11, 0.35);
+  color: var(--select-banner-text);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.tab-add-btn.query:hover {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+.tab-add-btn.schema {
+  border-color: rgba(56, 189, 248, 0.35);
+  color: var(--accent);
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.tab-add-btn.schema:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
 }
 
 /* Responsive */
