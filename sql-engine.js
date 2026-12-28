@@ -99,22 +99,34 @@
     return out;
   }
 
-  function splitStatements(sql, errors) {
+  function splitStatements(sql, errors, splitOpts) {
     const clean = stripCommentsPreserveOffsets(sql);
+    const allowIncomplete = Boolean(splitOpts && splitOpts.allowIncomplete);
     const statements = [];
     let start = 0;
     let depth = 0;
     let inSingle = false;
     let inDouble = false;
 
-    function pushSlice(endIdx, complete) {
+    function pushSlice(endIdx, complete, alreadyReported) {
       const raw = clean.slice(start, endIdx);
       const leadingSpaces = raw.length - raw.trimStart().length;
       const trimmed = raw.trim();
       if (trimmed) {
+        const startOffset = start + leadingSpaces;
+        if (!complete && !alreadyReported && errors && !allowIncomplete) {
+          const lastTok = trimmed.match(/(\S+)$/);
+          const errStart = startOffset + (lastTok ? lastTok.index : 0);
+          const errEnd = startOffset + trimmed.length;
+          errors.push({
+            start: errStart,
+            end: Math.max(errStart + 1, errEnd),
+            message: 'الفاصلة المنقوطة (;) ضرورية في نهاية كل أمر SQL'
+          });
+        }
         statements.push({
           text: trimmed,
-          startOffset: start + leadingSpaces,
+          startOffset,
           complete,
           hasTrailingSpace: /\s$/.test(raw)
         });
@@ -136,7 +148,10 @@
           const nextCmdMatch = rest.match(TOP_LEVEL_CMD_RE);
           if (nextCmdMatch) {
             const prevContent = clean.slice(start, i).trim();
-            if (prevContent) {
+            const isSubqueryFollow =
+              /^SELECT\b/i.test(nextCmdMatch[1]) &&
+              (/\bAS$/i.test(prevContent) || /^INSERT\s+INTO\b/i.test(prevContent));
+            if (prevContent && !isSubqueryFollow) {
               const cmdOffset = i + 1 + (nextCmdMatch[0].length - nextCmdMatch[1].length);
               if (errors) {
                 errors.push({
@@ -145,7 +160,7 @@
                   message: 'نقص فاصلة منقوطة (;) في نهاية الأمر السابق'
                 });
               }
-              pushSlice(i, false);
+              pushSlice(i, false, true);
               start = i + 1;
             }
           }
@@ -153,14 +168,14 @@
       }
 
       if (ch === ';' && !inSingle && !inDouble) {
-        pushSlice(i, true);
+        pushSlice(i, true, false);
         start = i + 1;
         depth = 0;
       }
     }
 
     if (start < clean.length) {
-      pushSlice(clean.length, false);
+      pushSlice(clean.length, false, false);
     }
     return statements;
   }
@@ -3276,6 +3291,7 @@
   function evaluateSQL(sqlText, options) {
     const opts = options || {};
     const preludeScripts = Array.isArray(opts.preludeScripts) ? opts.preludeScripts : [];
+    const allowIncomplete = Boolean(opts.allowIncomplete);
     const errors = [];
     const preludeErrors = [];
     let databases = new Map();
@@ -3327,7 +3343,7 @@
       return { tables: implicitTables, dbName: null };
     }
 
-    function executeStatements(stmts, stmtErrors, isPrelude) {
+    function executeStatements(stmts, stmtErrors, isPrelude, allowExecIncomplete) {
       const execSharedCtx = () => ({
         databases,
         activeDbName: activeDbKey && databases.has(activeDbKey) ? databases.get(activeDbKey).name : null
@@ -3335,6 +3351,22 @@
 
       for (const stmt of stmts) {
         const text = stmt.text;
+        if (!stmt.complete && !allowExecIncomplete) {
+          if (/\s/.test(text)) {
+            const firstWordMatch = text.match(/^([A-Za-z_]+)/);
+            const badWord = firstWordMatch ? firstWordMatch[1] : text.split(/\s+/)[0];
+            if (!/^(CREATE|USE|INSERT|SELECT|UPDATE|DELETE|ALTER|DROP|RENAME|TRUNCATE|DESC|DESCRIBE|COMMIT|ROLLBACK|SAVEPOINT)$/i.test(badWord)) {
+              stmtErrors.push({
+                ...findSpanInStmt(stmt, /^(\S+)/, 1),
+                message: `أمر SQL غير معروف: "${badWord}"`
+              });
+            }
+          }
+          if (!isPrelude) {
+            lastAction = { type: 'ERROR', message: 'الفاصلة المنقوطة (;) ضرورية في نهاية كل أمر SQL' };
+          }
+          continue;
+        }
         if (/^CREATE\s+DATABASE\b/i.test(text)) {
           if (!isPrelude) activeSelect = null;
           const m = text.match(/^CREATE\s+DATABASE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i);
@@ -3560,8 +3592,8 @@
     for (const pre of preludeScripts) {
       if (!pre || !pre.code || !pre.code.trim()) continue;
       const preErrs = [];
-      const preStmts = splitStatements(pre.code, preErrs);
-      executeStatements(preStmts, preErrs, true);
+      const preStmts = splitStatements(pre.code, preErrs, { allowIncomplete: false });
+      executeStatements(preStmts, preErrs, true, false);
       if (preErrs.length > 0) {
         preludeErrors.push({
           id: pre.id,
@@ -3572,8 +3604,8 @@
     }
 
     // 2. Execute currently active editor tab
-    const activeStmts = splitStatements(sqlText || '', errors);
-    executeStatements(activeStmts, errors, false);
+    const activeStmts = splitStatements(sqlText || '', errors, { allowIncomplete });
+    executeStatements(activeStmts, errors, false, allowIncomplete);
 
     const dbList = [];
     if (implicitTables.size > 0) {

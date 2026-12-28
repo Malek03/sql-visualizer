@@ -67,7 +67,7 @@
   ].join('\n');
 
   const PRESET_LABELS = {
-    oracleLab: 'جداول الملزمة الكاملة',
+    oracleLab: 'Oracle Lab',
     oracleDept: 'جدول DEPT',
     oracleEmp: 'جدول EMP',
     oracleSalgrade: 'جدول SALGRADE',
@@ -525,9 +525,9 @@
 
   const PRESETS = {
     oracleLab: buildOracleLabPreset(
-      '-- جداول الملزمة العملية الكاملة (EMP, DEPT, SALGRADE, ITEM)',
+      '-- قاعدة Oracle Lab الكاملة (EMP, DEPT, SALGRADE, ITEM)',
       ['dept', 'emp', 'salgrade', 'item'],
-      '-- جرب أي استعلام من الملزمة هنا:\nSELECT ename, job, sal, deptno FROM emp WHERE sal >= 1500 ORDER BY sal DESC;'
+      '-- جرب أي استعلام هنا:\nSELECT ename, job, sal, deptno FROM emp WHERE sal >= 1500 ORDER BY sal DESC;'
     ),
     oracleDept: buildOracleLabPreset(
       '-- جدول الإدارات (DEPT) من الملزمة العملية',
@@ -1736,7 +1736,8 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     syntaxHighlight.innerHTML = highlightSQL(code);
     updateLineNumbers();
     const state = window.SQLEngine.evaluateSQL(code, {
-      preludeScripts: getPreludeScriptsForTab(activeTab)
+      preludeScripts: getPreludeScriptsForTab(activeTab),
+      allowIncomplete: isDemoRunning
     });
     lastEvaluatedState = state;
     renderTables(state);
@@ -2156,6 +2157,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
   function startAutoDemo() {
     if (isDemoRunning) {
       stopAutoDemo();
+      processEditorInput(true);
       return;
     }
 
@@ -2210,6 +2212,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       if (!isDemoRunning) return;
       if (stageIdx >= stages.length) {
         stopAutoDemo();
+        processEditorInput(true);
         return;
       }
 
