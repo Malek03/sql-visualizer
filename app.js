@@ -48,10 +48,35 @@
   const btnClear = document.getElementById('btnClear');
   const btnThemeToggle = document.getElementById('btnThemeToggle');
   const themeIcon = document.getElementById('themeIcon');
+  const editorTabsList = document.getElementById('editorTabsList');
+  const btnNewQueryTab = document.getElementById('btnNewQueryTab');
+  const btnNewSchemaTab = document.getElementById('btnNewSchemaTab');
   const editorWrapper = sqlEditor && sqlEditor.closest ? sqlEditor.closest('.editor-wrapper') : null;
 
   const STORAGE_SAVED_KEY = 'sql-studio-saved-scripts';
   const STORAGE_DRAFT_KEY = 'sql-studio-draft';
+  const STORAGE_TABS_KEY = 'sql-studio-tabs-v1';
+
+  const SCHEMA_PLACEHOLDER = sqlEditor ? sqlEditor.placeholder : '';
+  const QUERY_PLACEHOLDER = [
+    '-- ملف استعلامات: يعمل على كل القواعد المفتوحة في تبويبات البناء!',
+    '-- مثال:',
+    'USE oracle_lab;',
+    'SELECT ename, job, sal FROM emp WHERE sal >= 1500 ORDER BY sal DESC;',
+    '-- أو الاستعلام مباشرة عبر اسم القاعدة: SELECT * FROM oracle_lab.dept;'
+  ].join('\n');
+
+  const PRESET_LABELS = {
+    oracleLab: 'جداول الملزمة الكاملة',
+    oracleDept: 'جدول DEPT',
+    oracleEmp: 'جدول EMP',
+    oracleSalgrade: 'جدول SALGRADE',
+    oracleItem: 'جدول ITEM',
+    university: 'قاعدة الجامعة',
+    students: 'جدول الطلاب',
+    products: 'متجر المنتجات',
+    emptyTable: 'بداية فارغة'
+  };
 
   // Track previously rendered databases/tables/columns/rows so only new items animate
   let prevSnapshot = new Map();
@@ -64,7 +89,345 @@
   let draftSaveTimer = null;
   let statusBannerTimer = null;
   let forceShowResultTable = false;
-  let lastEvaluatedState = { databases: [], activeDbName: null, tables: [], activeSelect: null, lastAction: null };
+  let lastEvaluatedState = { databases: [], activeDbName: null, tables: [], activeSelect: null, lastAction: null, preludeErrors: [] };
+
+  let tabSeq = 1;
+  let workspaceTabs = [];
+  let activeTabId = '';
+  let renamingTabId = null;
+
+  function makeTabId() {
+    return `tab_${Date.now().toString(36)}_${(tabSeq++).toString(36)}`;
+  }
+
+  function getActiveTab() {
+    if (workspaceTabs.length === 0) return null;
+    return workspaceTabs.find((t) => t.id === activeTabId) || workspaceTabs[0];
+  }
+
+  function detectTabRole(code) {
+    const stripped = (code || '')
+      .replace(/\/\*[\s\S]*?\*\//g, ' ')
+      .replace(/--[^\r\n]*/g, ' ');
+    if (/\b(?:CREATE\s+(?:DATABASE|SCHEMA|TABLE)|ALTER\s+TABLE|DROP\s+(?:DATABASE|SCHEMA|TABLE)|TRUNCATE\s+TABLE|INSERT\s+INTO)\b/i.test(stripped)) {
+      return 'schema';
+    }
+    if (/\b(?:SELECT|DESC|DESCRIBE)\b/i.test(stripped)) {
+      return 'query';
+    }
+    return 'schema';
+  }
+
+  function isGenericTabName(name) {
+    if (!name) return true;
+    return /^(?:البناء الأساسي|استعلامات \d+|قاعدة جديدة \d+|ملف SQL \d+|عرض تلقائي)$/.test(name.trim());
+  }
+
+  function nextDefaultTabName(role) {
+    const prefix = role === 'query' ? 'استعلامات' : 'قاعدة جديدة';
+    let num = 1;
+    const used = new Set(workspaceTabs.map((t) => t.name));
+    while (used.has(`${prefix} ${num}`)) num++;
+    return `${prefix} ${num}`;
+  }
+
+  function suggestTabName(code, role) {
+    if (role === 'query') {
+      const fromMatch = (code || '').match(/\bFROM\s+([`"\[]?[\w\u0600-\u06FF.]+[`"\]]?)/i);
+      if (fromMatch) {
+        const cleanTbl = fromMatch[1].replace(/[`"\[\]]/g, '');
+        return `استعلام ${cleanTbl}`;
+      }
+      return nextDefaultTabName('query');
+    }
+    const dbMatch = (code || '').match(/\bCREATE\s+DATABASE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i);
+    if (dbMatch) return dbMatch[1].replace(/^[`"[]|[`"\]]$/g, '');
+    const tblMatch = (code || '').match(/\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`"\[]?[\w\u0600-\u06FF]+[`"\]]?)/i);
+    if (tblMatch) return tblMatch[1].replace(/^[`"[]|[`"\]]$/g, '');
+    return nextDefaultTabName('schema');
+  }
+
+  function updateEditorPlaceholder() {
+    const active = getActiveTab();
+    if (!sqlEditor || !active) return;
+    sqlEditor.placeholder = active.role === 'query' ? QUERY_PLACEHOLDER : SCHEMA_PLACEHOLDER;
+  }
+
+  function getPreludeScriptsForTab(targetTab) {
+    const result = [];
+    for (const tab of workspaceTabs) {
+      if (!targetTab || tab.id === targetTab.id) continue;
+      if (tab.role !== 'schema') continue;
+      if (!tab.code || !tab.code.trim()) continue;
+      result.push({ id: tab.id, name: tab.name, code: tab.code });
+    }
+    return result;
+  }
+
+  function renderTabsBar(preludeErrors) {
+    if (!editorTabsList) return;
+    const errMap = new Map();
+    if (Array.isArray(preludeErrors)) {
+      preludeErrors.forEach((pe) => {
+        if (pe && pe.id && Array.isArray(pe.errors) && pe.errors.length > 0) {
+          errMap.set(pe.id, pe.errors);
+        }
+      });
+    }
+
+    editorTabsList.innerHTML = '';
+    workspaceTabs.forEach((tab) => {
+      const isActive = tab.id === activeTabId;
+      const isQuery = tab.role === 'query';
+      const tabEl = document.createElement('div');
+      tabEl.className = 'editor-tab' + (isActive ? ' active' : '') + (isQuery ? ' is-query' : ' is-schema');
+      tabEl.setAttribute('role', 'tab');
+      tabEl.setAttribute('aria-selected', isActive ? 'true' : 'false');
+
+      const roleBtn = document.createElement('button');
+      roleBtn.type = 'button';
+      roleBtn.className = `tab-role-btn ${tab.role}`;
+      roleBtn.innerHTML = isQuery
+        ? '<span class="material-symbols-rounded">search</span><span>استعلام</span>'
+        : '<span class="material-symbols-rounded">database</span><span>بناء</span>';
+      roleBtn.title = isQuery
+        ? 'ملف استعلامات فقط (يقرأ كل القواعد المفتوحة) — اضغط للتحويل إلى ملف بناء'
+        : 'ملف بناء مشترك (قواعد وجداول متاحة لكل التبويبات) — اضغط للتحويل إلى ملف استعلامات';
+      roleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        tab.role = tab.role === 'query' ? 'schema' : 'query';
+        if (tab.id === activeTabId) {
+          updateEditorPlaceholder();
+        }
+        processEditorInput();
+        writeDraftNow();
+        showTemporaryStatus(
+          tab.role === 'query'
+            ? `تم تحويل «${tab.name}» إلى ملف استعلامات فقط`
+            : `تم تحويل «${tab.name}» إلى ملف بناء مشترك`,
+          'status-ok'
+        );
+      });
+      tabEl.appendChild(roleBtn);
+
+      if (renamingTabId === tab.id) {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'tab-rename-input';
+        input.maxLength = 60;
+        input.value = tab.name;
+        const commitRename = () => {
+          const nextName = input.value.trim();
+          if (nextName) tab.name = nextName;
+          renamingTabId = null;
+          renderTabsBar(lastEvaluatedState.preludeErrors);
+          writeDraftNow();
+        };
+        input.addEventListener('click', (e) => e.stopPropagation());
+        input.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitRename();
+            sqlEditor.focus();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            renamingTabId = null;
+            renderTabsBar(lastEvaluatedState.preludeErrors);
+            sqlEditor.focus();
+          }
+        });
+        input.addEventListener('blur', commitRename);
+        tabEl.appendChild(input);
+        setTimeout(() => {
+          input.focus();
+          input.select();
+        }, 10);
+      } else {
+        const label = document.createElement('span');
+        label.className = 'tab-name-label';
+        label.textContent = tab.name;
+        label.title = `${tab.name} (انقر مرتين لإعادة التسمية)`;
+        label.addEventListener('dblclick', (e) => {
+          e.stopPropagation();
+          renamingTabId = tab.id;
+          renderTabsBar(lastEvaluatedState.preludeErrors);
+        });
+        tabEl.appendChild(label);
+      }
+
+      const bgErrs = errMap.get(tab.id);
+      if (bgErrs && bgErrs.length > 0) {
+        const dot = document.createElement('span');
+        dot.className = 'tab-err-dot';
+        dot.title = `خطأ في هذا الملف: ${bgErrs[0].message}`;
+        tabEl.appendChild(dot);
+      }
+
+      if (workspaceTabs.length > 1) {
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'tab-close-btn';
+        closeBtn.title = 'إغلاق الملف';
+        closeBtn.setAttribute('aria-label', `إغلاق ${tab.name}`);
+        closeBtn.innerHTML = '<span class="material-symbols-rounded">close</span>';
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeTab(tab.id);
+        });
+        tabEl.appendChild(closeBtn);
+      }
+
+      tabEl.addEventListener('click', () => {
+        if (renamingTabId && renamingTabId !== tab.id) {
+          renamingTabId = null;
+        }
+        switchToTab(tab.id);
+      });
+
+      editorTabsList.appendChild(tabEl);
+    });
+
+    const activeEl = editorTabsList.querySelector('.editor-tab.active');
+    if (activeEl && activeEl.scrollIntoView) {
+      activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
+  function switchToTab(tabId) {
+    if (activeTabId === tabId) return;
+    const current = getActiveTab();
+    if (current) {
+      current.code = sqlEditor.value;
+      current.savedId = activeSavedId;
+    }
+    const next = workspaceTabs.find((t) => t.id === tabId);
+    if (!next) return;
+    stopAutoDemo();
+    activeTabId = next.id;
+    activeSavedId = next.savedId || null;
+    forceShowResultTable = false;
+    sqlEditor.value = next.code || '';
+    updateEditorPlaceholder();
+    sqlEditor.scrollTop = 0;
+    sqlEditor.scrollLeft = 0;
+    processEditorInput();
+    syncScroll();
+    writeDraftNow();
+    renderSavedScriptsList();
+    sqlEditor.focus();
+  }
+
+  function createNewTab(role, opts) {
+    const options = opts || {};
+    const current = getActiveTab();
+    if (current) {
+      current.code = sqlEditor.value;
+      current.savedId = activeSavedId;
+    }
+    const tabRole = role === 'query' ? 'query' : 'schema';
+    const newTab = {
+      id: makeTabId(),
+      name: options.name || nextDefaultTabName(tabRole),
+      code: typeof options.code === 'string' ? options.code : '',
+      role: tabRole,
+      savedId: options.savedId || null
+    };
+    workspaceTabs.push(newTab);
+    if (options.activate !== false) {
+      activeTabId = newTab.id;
+      activeSavedId = newTab.savedId;
+      forceShowResultTable = false;
+      sqlEditor.value = newTab.code;
+      updateEditorPlaceholder();
+      sqlEditor.scrollTop = 0;
+      sqlEditor.scrollLeft = 0;
+      processEditorInput();
+      syncScroll();
+      writeDraftNow();
+      renderSavedScriptsList();
+      sqlEditor.focus();
+    } else {
+      renderTabsBar(lastEvaluatedState.preludeErrors);
+      writeDraftNow();
+    }
+    return newTab;
+  }
+
+  function closeTab(tabId) {
+    if (workspaceTabs.length <= 1) return;
+    const idx = workspaceTabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    const current = getActiveTab();
+    if (current && current.id !== tabId) {
+      current.code = sqlEditor.value;
+      current.savedId = activeSavedId;
+    }
+    workspaceTabs.splice(idx, 1);
+    if (activeTabId === tabId) {
+      const next = workspaceTabs[Math.min(idx, workspaceTabs.length - 1)];
+      activeTabId = next.id;
+      activeSavedId = next.savedId || null;
+      forceShowResultTable = false;
+      sqlEditor.value = next.code || '';
+      updateEditorPlaceholder();
+    }
+    processEditorInput();
+    syncScroll();
+    writeDraftNow();
+    renderSavedScriptsList();
+    sqlEditor.focus();
+  }
+
+  function openScriptInWorkspace(opts) {
+    const { code, name, role, savedId, forceNewTab, reuseGenericEmpty } = opts;
+    const targetRole = role === 'query' ? 'query' : 'schema';
+    const current = getActiveTab();
+    const isCurrentEmpty = current && !sqlEditor.value.trim() && !activeSavedId;
+
+    if (savedId) {
+      const existingSaved = workspaceTabs.find((t) => t.savedId === savedId);
+      if (existingSaved) {
+        existingSaved.code = code;
+        existingSaved.name = name || existingSaved.name;
+        existingSaved.role = targetRole;
+        if (existingSaved.id === activeTabId) {
+          sqlEditor.value = code;
+          activeSavedId = savedId;
+          updateEditorPlaceholder();
+          processEditorInput();
+          writeDraftNow();
+          renderSavedScriptsList();
+        } else {
+          switchToTab(existingSaved.id);
+        }
+        return;
+      }
+    }
+
+    if (!forceNewTab && isCurrentEmpty && (reuseGenericEmpty || current.role === targetRole || isGenericTabName(current.name))) {
+      current.name = name || suggestTabName(code, targetRole);
+      current.code = code;
+      current.role = targetRole;
+      current.savedId = savedId || null;
+      activeSavedId = current.savedId;
+      forceShowResultTable = false;
+      sqlEditor.value = code;
+      updateEditorPlaceholder();
+      processEditorInput();
+      syncScroll();
+      writeDraftNow();
+      renderSavedScriptsList();
+      sqlEditor.focus();
+      return;
+    }
+
+    createNewTab(targetRole, {
+      name: name || suggestTabName(code, targetRole),
+      code,
+      savedId: savedId || null
+    });
+  }
 
   function resetVisualState() {
     prevSnapshot.clear();
@@ -73,18 +436,21 @@
     tablesGrid.innerHTML = '';
   }
 
-  const PRESETS = {
-    oracleLab: `-- جداول الملزمة العملية الكاملة (EMP, DEPT, SALGRADE, ITEM)
-CREATE DATABASE oracle_lab;
-USE oracle_lab;
-
-CREATE TABLE dept (
+  const ORACLE_LAB_BLOCKS = {
+    dept: {
+      ddl: `CREATE TABLE dept (
   deptno NUMBER(2) PRIMARY KEY,
   dname VARCHAR2(14) NOT NULL,
   loc VARCHAR2(13)
-);
-
-CREATE TABLE emp (
+);`,
+      dml: `INSERT INTO dept (deptno, dname, loc) VALUES
+  (10, 'ACCOUNTING', 'NEW YORK'),
+  (20, 'RESEARCH', 'DALLAS'),
+  (30, 'SALES', 'CHICAGO'),
+  (40, 'OPERATIONS', 'BOSTON');`
+    },
+    emp: {
+      ddl: `CREATE TABLE emp (
   empno NUMBER(4) PRIMARY KEY,
   ename VARCHAR2(10) NOT NULL,
   job VARCHAR2(9),
@@ -94,30 +460,8 @@ CREATE TABLE emp (
   comm NUMBER(7,2),
   deptno NUMBER(2) REFERENCES dept(deptno),
   CONSTRAINT emp_mgr_fk FOREIGN KEY (mgr) REFERENCES emp(empno)
-);
-
-CREATE TABLE salgrade (
-  grade NUMBER PRIMARY KEY,
-  losal NUMBER,
-  hisal NUMBER
-);
-
-CREATE TABLE item (
-  order_id NUMBER,
-  item_id NUMBER,
-  product_id NUMBER,
-  actual_price NUMBER(7,2),
-  quantity NUMBER,
-  total NUMBER(9,2)
-);
-
-INSERT INTO dept (deptno, dname, loc) VALUES
-  (10, 'ACCOUNTING', 'NEW YORK'),
-  (20, 'RESEARCH', 'DALLAS'),
-  (30, 'SALES', 'CHICAGO'),
-  (40, 'OPERATIONS', 'BOSTON');
-
-INSERT INTO emp (empno, ename, job, mgr, hiredate, sal, comm, deptno) VALUES
+);`,
+      dml: `INSERT INTO emp (empno, ename, job, mgr, hiredate, sal, comm, deptno) VALUES
   (7839, 'KING', 'PRESIDENT', NULL, '17-11-1981', 5000, NULL, 10),
   (7566, 'JONES', 'MANAGER', 7839, '02-04-1981', 2975, NULL, 20),
   (7698, 'BLAKE', 'MANAGER', 7839, '01-05-1981', 2850, NULL, 30),
@@ -131,16 +475,31 @@ INSERT INTO emp (empno, ename, job, mgr, hiredate, sal, comm, deptno) VALUES
   (7844, 'TURNER', 'SALESMAN', 7698, '08-09-1981', 1500, 0, 30),
   (7876, 'ADAMS', 'CLERK', 7788, '23-05-1987', 1100, NULL, 20),
   (7900, 'JAMES', 'CLERK', 7698, '03-12-1981', 950, NULL, 30),
-  (7934, 'MILLER', 'CLERK', 7782, '23-01-1982', 1300, NULL, 10);
-
-INSERT INTO salgrade (grade, losal, hisal) VALUES
+  (7934, 'MILLER', 'CLERK', 7782, '23-01-1982', 1300, NULL, 10);`
+    },
+    salgrade: {
+      ddl: `CREATE TABLE salgrade (
+  grade NUMBER PRIMARY KEY,
+  losal NUMBER,
+  hisal NUMBER
+);`,
+      dml: `INSERT INTO salgrade (grade, losal, hisal) VALUES
   (1, 700, 1200),
   (2, 1201, 1400),
   (3, 1401, 2000),
   (4, 2001, 3000),
-  (5, 3001, 9999);
-
-INSERT INTO item (order_id, item_id, product_id, actual_price, quantity, total) VALUES
+  (5, 3001, 9999);`
+    },
+    item: {
+      ddl: `CREATE TABLE item (
+  order_id NUMBER,
+  item_id NUMBER,
+  product_id NUMBER,
+  actual_price NUMBER(7,2),
+  quantity NUMBER,
+  total NUMBER(9,2)
+);`,
+      dml: `INSERT INTO item (order_id, item_id, product_id, actual_price, quantity, total) VALUES
   (603, 1, 100860, 32, 7, 224),
   (604, 1, 100890, 58, 3, 174),
   (604, 2, 100861, 42, 2, 84),
@@ -154,10 +513,42 @@ INSERT INTO item (order_id, item_id, product_id, actual_price, quantity, total) 
   (606, 1, 102130, 3.4, 1, 3.4),
   (616, 1, 102130, 3.4, 10, 34),
   (617, 1, 100861, 45, 100, 4500),
-  (617, 2, 100870, 2.8, 500, 1400);
+  (617, 2, 100870, 2.8, 500, 1400);`
+    }
+  };
 
--- جرب أي استعلام من الملزمة هنا:
-SELECT ename, job, sal, deptno FROM emp WHERE sal >= 1500 ORDER BY sal DESC;`,
+  function buildOracleLabPreset(headerComment, keys, tail) {
+    const ddlPart = keys.map((k) => ORACLE_LAB_BLOCKS[k].ddl).join('\n\n');
+    const dmlPart = keys.map((k) => ORACLE_LAB_BLOCKS[k].dml).join('\n\n');
+    return `${headerComment}\nCREATE DATABASE oracle_lab;\nUSE oracle_lab;\n\n${ddlPart}\n\n${dmlPart}\n\n${tail}`;
+  }
+
+  const PRESETS = {
+    oracleLab: buildOracleLabPreset(
+      '-- جداول الملزمة العملية الكاملة (EMP, DEPT, SALGRADE, ITEM)',
+      ['dept', 'emp', 'salgrade', 'item'],
+      '-- جرب أي استعلام من الملزمة هنا:\nSELECT ename, job, sal, deptno FROM emp WHERE sal >= 1500 ORDER BY sal DESC;'
+    ),
+    oracleDept: buildOracleLabPreset(
+      '-- جدول الإدارات (DEPT) من الملزمة العملية',
+      ['dept'],
+      '-- افتح «+ ملف استعلامات» أو اكتب استعلامك هنا:\n-- SELECT * FROM dept;'
+    ),
+    oracleEmp: buildOracleLabPreset(
+      '-- جدول الموظفين (EMP) من الملزمة العملية',
+      ['emp'],
+      '-- افتح «+ ملف استعلامات» أو اكتب استعلامك هنا:\n-- SELECT ename, job, sal, deptno FROM emp ORDER BY sal DESC;'
+    ),
+    oracleSalgrade: buildOracleLabPreset(
+      '-- جدول درجات الرواتب (SALGRADE) من الملزمة العملية',
+      ['salgrade'],
+      '-- افتح «+ ملف استعلامات» أو اكتب استعلامك هنا:\n-- SELECT * FROM salgrade;'
+    ),
+    oracleItem: buildOracleLabPreset(
+      '-- جدول عناصر الطلبات (ITEM) من الملزمة العملية',
+      ['item'],
+      '-- افتح «+ ملف استعلامات» أو اكتب استعلامك هنا:\n-- SELECT * FROM item WHERE quantity >= 100;'
+    ),
 
     university: `-- 1. إنشاء قاعدة البيانات وتفعيلها
 CREATE DATABASE university_db;
@@ -1046,7 +1437,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       prevSnapshot.clear();
       prevDbKeys.clear();
       lastVisualSig = '';
-      updateStatus(lastAction, null, state.errors);
+      updateStatus(lastAction, null, state.errors, state.preludeErrors);
       return;
     }
 
@@ -1087,7 +1478,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       : null;
     const visualSig = JSON.stringify({ databases, activeSelect: serializedSelect });
     if (visualSig === lastVisualSig) {
-      updateStatus(lastAction, activeSelect, state.errors);
+      updateStatus(lastAction, activeSelect, state.errors, state.preludeErrors);
       return;
     }
     lastVisualSig = visualSig;
@@ -1246,7 +1637,7 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
 
     prevSnapshot = nextSnapshot;
     prevDbKeys = nextDbKeys;
-    updateStatus(lastAction, activeSelect, state.errors);
+    updateStatus(lastAction, activeSelect, state.errors, state.preludeErrors);
     drawAllRelationArrows();
     requestAnimationFrame(drawAllRelationArrows);
     if (spawnedAnimatedNode) {
@@ -1254,7 +1645,9 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     }
   }
 
-  function updateStatus(lastAction, activeSelect, errors) {
+  function updateStatus(lastAction, activeSelect, errors, preludeErrors) {
+    const bgErrors = preludeErrors || lastEvaluatedState.preludeErrors;
+    const activeTab = getActiveTab();
     editorStatus.className = 'editor-status';
     if (errors && errors.length > 0) {
       editorStatus.classList.add('status-warn');
@@ -1263,7 +1656,15 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       return;
     }
     if (!lastAction) {
-      statusText.textContent = 'جاهز — اكتب استعلاماً ليتم بناؤه صورياً';
+      if (bgErrors && bgErrors.length > 0) {
+        editorStatus.classList.add('status-warn');
+        statusText.textContent = `تنبيه: يوجد خطأ في ملف البناء «${bgErrors[0].name}»`;
+        return;
+      }
+      statusText.textContent =
+        activeTab && activeTab.role === 'query'
+          ? 'ملف استعلامات جاهز — استعلم عن أي قاعدة مفتوحة (USE أو db.table)'
+          : 'جاهز — اكتب استعلاماً ليتم بناؤه صورياً';
       return;
     }
 
@@ -1327,11 +1728,19 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
 
   function processEditorInput(skipDraftSave) {
     const code = sqlEditor.value;
+    const activeTab = getActiveTab();
+    if (activeTab) {
+      activeTab.code = code;
+      activeTab.savedId = activeSavedId;
+    }
     syntaxHighlight.innerHTML = highlightSQL(code);
     updateLineNumbers();
-    const state = window.SQLEngine.evaluateSQL(code);
+    const state = window.SQLEngine.evaluateSQL(code, {
+      preludeScripts: getPreludeScriptsForTab(activeTab)
+    });
     lastEvaluatedState = state;
     renderTables(state);
+    renderTabsBar(state.preludeErrors);
     renderErrorOverlay(code, state.errors);
     updateGhostOverlay(code);
     updateActiveScriptIndicator();
@@ -1361,6 +1770,31 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     }
   }
 
+  function readWorkspaceTabs() {
+    try {
+      const raw = localStorage.getItem(STORAGE_TABS_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return null;
+      const validTabs = parsed.tabs
+        .filter((t) => t && typeof t.code === 'string' && t.id)
+        .map((t, i) => ({
+          id: String(t.id),
+          name: typeof t.name === 'string' && t.name.trim() ? t.name.trim() : `ملف ${i + 1}`,
+          code: t.code,
+          role: t.role === 'query' ? 'query' : 'schema',
+          savedId: t.savedId || null
+        }));
+      if (validTabs.length === 0) return null;
+      return {
+        activeTabId: parsed.activeTabId || validTabs[0].id,
+        tabs: validTabs
+      };
+    } catch {
+      return null;
+    }
+  }
+
   function readDraft() {
     try {
       const raw = localStorage.getItem(STORAGE_DRAFT_KEY);
@@ -1378,17 +1812,28 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       draftSaveTimer = null;
     }
     if (isDemoRunning) return;
-    const code = sqlEditor.value;
+    const active = getActiveTab();
+    if (active) {
+      active.code = sqlEditor.value;
+      active.savedId = activeSavedId;
+    }
     try {
-      if (!code.trim() && !activeSavedId) {
+      const isSingleBlank =
+        workspaceTabs.length === 1 &&
+        !workspaceTabs[0].code.trim() &&
+        !workspaceTabs[0].savedId &&
+        isGenericTabName(workspaceTabs[0].name);
+
+      if (isSingleBlank) {
+        localStorage.removeItem(STORAGE_TABS_KEY);
         localStorage.removeItem(STORAGE_DRAFT_KEY);
         if (autosaveHint) autosaveHint.classList.add('hidden');
       } else {
         localStorage.setItem(
-          STORAGE_DRAFT_KEY,
+          STORAGE_TABS_KEY,
           JSON.stringify({
-            code,
-            activeSavedId,
+            activeTabId,
+            tabs: workspaceTabs,
             updatedAt: Date.now()
           })
         );
@@ -1410,7 +1855,12 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     editorStatus.className = `editor-status ${statusClass || 'status-ok'}`;
     statusText.textContent = message;
     statusBannerTimer = setTimeout(() => {
-      updateStatus(lastEvaluatedState.lastAction, lastEvaluatedState.activeSelect, lastEvaluatedState.errors);
+      updateStatus(
+        lastEvaluatedState.lastAction,
+        lastEvaluatedState.activeSelect,
+        lastEvaluatedState.errors,
+        lastEvaluatedState.preludeErrors
+      );
     }, 2800);
   }
 
@@ -1423,7 +1873,11 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     if (tblMatch) {
       return tblMatch[1].replace(/^[`"[]|[`"\]]$/g, '');
     }
-    return 'استعلام SQL';
+    const active = getActiveTab();
+    if (active && active.name && !isGenericTabName(active.name)) {
+      return active.name;
+    }
+    return active && active.role === 'query' ? suggestTabName(code, 'query') : 'استعلام SQL';
   }
 
   function sanitizeFileName(name) {
@@ -1449,11 +1903,15 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     }
   }
 
-  function summarizeScript(code, evalState) {
-    const st = evalState || window.SQLEngine.evaluateSQL(code);
+  function summarizeScript(code, role) {
+    const lines = code ? code.split('\n').length : 0;
+    const effectiveRole = role || detectTabRole(code);
+    if (effectiveRole === 'query') {
+      return `ملف استعلامات • ${lines} سطر`;
+    }
+    const st = window.SQLEngine.evaluateSQL(code);
     const dbs = (st.databases || []).filter((d) => d.isExplicit).length;
     const tbls = (st.databases || []).reduce((sum, d) => sum + d.tables.length, 0);
-    const lines = code ? code.split('\n').length : 0;
     const parts = [];
     if (dbs > 0) parts.push(`${dbs} قاعدة`);
     parts.push(`${tbls} ${tbls === 1 ? 'جدول' : 'جداول'}`);
@@ -1504,11 +1962,15 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     reader.onload = () => {
       const content = typeof reader.result === 'string' ? reader.result : '';
       stopAutoDemo();
-      resetVisualState();
-      activeSavedId = null;
-      sqlEditor.value = content;
-      processEditorInput();
-      writeDraftNow();
+      const role = detectTabRole(content);
+      const baseName = file.name.replace(/\.sql$/i, '').trim() || suggestTabName(content, role);
+      openScriptInWorkspace({
+        code: content,
+        name: baseName,
+        role,
+        savedId: null,
+        reuseGenericEmpty: true
+      });
       showTemporaryStatus(`تم استيراد الملف «${file.name}»`, 'status-ok');
     };
     reader.onerror = () => {
@@ -1554,12 +2016,14 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       `;
       mainBtn.addEventListener('click', () => {
         stopAutoDemo();
-        resetVisualState();
-        activeSavedId = item.id;
-        sqlEditor.value = item.code;
-        processEditorInput();
-        writeDraftNow();
-        renderSavedScriptsList();
+        const role = item.role === 'query' || item.role === 'schema' ? item.role : detectTabRole(item.code);
+        openScriptInWorkspace({
+          code: item.code,
+          name: item.name,
+          role,
+          savedId: item.id,
+          reuseGenericEmpty: true
+        });
         if (savedDropdown) savedDropdown.classList.remove('open');
         showTemporaryStatus(`تم فتح «${item.name}»`, 'status-ok');
       });
@@ -1599,6 +2063,9 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
         if (confirmResetTimer) clearTimeout(confirmResetTimer);
         const remaining = readSavedScripts().filter((s) => s.id !== item.id);
         writeSavedScripts(remaining);
+        workspaceTabs.forEach((t) => {
+          if (t.savedId === item.id) t.savedId = null;
+        });
         if (activeSavedId === item.id) {
           activeSavedId = null;
           writeDraftNow();
@@ -1651,10 +2118,13 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       const scripts = readSavedScripts();
       const idx = scripts.findIndex((s) => s.id === activeSavedId);
       if (idx !== -1) {
+        const activeTab = getActiveTab();
+        const tabRole = activeTab ? activeTab.role : detectTabRole(code);
         scripts[idx] = {
           ...scripts[idx],
           code,
-          summary: summarizeScript(code, lastEvaluatedState),
+          role: tabRole,
+          summary: summarizeScript(code, tabRole),
           updatedAt: Date.now()
         };
         if (writeSavedScripts(scripts)) {
@@ -1687,6 +2157,25 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     if (isDemoRunning) {
       stopAutoDemo();
       return;
+    }
+
+    const demoTab = workspaceTabs.find((t) => t.name === 'عرض تلقائي');
+    if (demoTab) {
+      demoTab.role = 'schema';
+      demoTab.savedId = null;
+      demoTab.code = '';
+      if (demoTab.id !== activeTabId) {
+        switchToTab(demoTab.id);
+      }
+    } else {
+      const cur = getActiveTab();
+      if (cur && !sqlEditor.value.trim() && !activeSavedId) {
+        cur.role = 'schema';
+        cur.name = 'عرض تلقائي';
+        updateEditorPlaceholder();
+      } else {
+        createNewTab('schema', { name: 'عرض تلقائي', code: '' });
+      }
     }
 
     isDemoRunning = true;
@@ -1795,10 +2284,13 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
   if (btnEmptyOracleLab) {
     btnEmptyOracleLab.addEventListener('click', () => {
       stopAutoDemo();
-      resetVisualState();
-      activeSavedId = null;
-      sqlEditor.value = PRESETS.oracleLab;
-      processEditorInput();
+      openScriptInWorkspace({
+        code: PRESETS.oracleLab,
+        name: PRESET_LABELS.oracleLab,
+        role: 'schema',
+        savedId: null,
+        reuseGenericEmpty: true
+      });
     });
   }
 
@@ -1811,16 +2303,40 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
 
   btnEmptySample.addEventListener('click', () => {
     stopAutoDemo();
-    resetVisualState();
-    activeSavedId = null;
-    sqlEditor.value = PRESETS.students;
-    processEditorInput();
+    openScriptInWorkspace({
+      code: PRESETS.students,
+      name: PRESET_LABELS.students,
+      role: 'schema',
+      savedId: null,
+      reuseGenericEmpty: true
+    });
   });
+
+  if (btnNewQueryTab) {
+    btnNewQueryTab.addEventListener('click', () => {
+      stopAutoDemo();
+      createNewTab('query');
+      showTemporaryStatus('تم فتح ملف جديد للاستعلامات فقط — يقرأ كل القواعد المفتوحة', 'status-ok');
+    });
+  }
+
+  if (btnNewSchemaTab) {
+    btnNewSchemaTab.addEventListener('click', () => {
+      stopAutoDemo();
+      createNewTab('schema');
+      showTemporaryStatus('تم فتح ملف جديد لبناء قاعدة بيانات وجداول', 'status-ok');
+    });
+  }
 
   btnClear.addEventListener('click', () => {
     stopAutoDemo();
-    resetVisualState();
+    const cur = getActiveTab();
+    if (cur) {
+      cur.code = '';
+      cur.savedId = null;
+    }
     activeSavedId = null;
+    forceShowResultTable = false;
     sqlEditor.value = '';
     processEditorInput();
     writeDraftNow();
@@ -1875,11 +2391,14 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       if (!name) return;
       const code = sqlEditor.value;
       const now = Date.now();
+      const activeTab = getActiveTab();
+      const tabRole = activeTab ? activeTab.role : detectTabRole(code);
       const newItem = {
         id: `scr_${now}_${Math.random().toString(36).slice(2, 7)}`,
         name,
         code,
-        summary: summarizeScript(code, lastEvaluatedState),
+        role: tabRole,
+        summary: summarizeScript(code, tabRole),
         createdAt: now,
         updatedAt: now
       };
@@ -1887,7 +2406,12 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       scripts.unshift(newItem);
       if (writeSavedScripts(scripts)) {
         activeSavedId = newItem.id;
+        if (activeTab) {
+          activeTab.name = name;
+          activeTab.savedId = newItem.id;
+        }
         writeDraftNow();
+        renderTabsBar(lastEvaluatedState.preludeErrors);
         renderSavedScriptsList();
         updateActiveScriptIndicator();
         closeSaveModal();
@@ -1978,10 +2502,13 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
       const key = item.getAttribute('data-preset');
       if (PRESETS[key]) {
         stopAutoDemo();
-        resetVisualState();
-        activeSavedId = null;
-        sqlEditor.value = PRESETS[key];
-        processEditorInput();
+        openScriptInWorkspace({
+          code: PRESETS[key],
+          name: PRESET_LABELS[key] || suggestTabName(PRESETS[key], 'schema'),
+          role: 'schema',
+          savedId: null,
+          reuseGenericEmpty: true
+        });
       }
     });
   });
@@ -2033,28 +2560,79 @@ SELECT title, price FROM products WHERE category = 'إلكترونيات' AND pr
     applyTheme(isCurrentlyLight ? 'dark' : 'light');
   });
 
-  // Load preset from URL query (?preset=students) or restore auto-saved draft
+  // Initialize Multi-Tab Workspace from storage, legacy draft, or URL preset
   const urlParams = new URLSearchParams(window.location.search);
   const initialPreset = urlParams.get('preset');
-  if (initialPreset && PRESETS[initialPreset]) {
-    sqlEditor.value = PRESETS[initialPreset];
+  const savedWorkspace = readWorkspaceTabs();
+  const savedScriptsList = readSavedScripts();
+
+  if (savedWorkspace) {
+    workspaceTabs = savedWorkspace.tabs.map((t) => ({
+      ...t,
+      savedId: t.savedId && savedScriptsList.some((s) => s.id === t.savedId) ? t.savedId : null
+    }));
+    activeTabId = workspaceTabs.some((t) => t.id === savedWorkspace.activeTabId)
+      ? savedWorkspace.activeTabId
+      : workspaceTabs[0].id;
+    const active = getActiveTab();
+    activeSavedId = active ? active.savedId : null;
+    sqlEditor.value = active ? active.code : '';
+    if (autosaveHint && workspaceTabs.some((t) => t.code.trim())) {
+      autosaveHint.textContent = 'تم استرجاع آخر جلسة';
+      autosaveHint.classList.remove('hidden');
+    }
   } else {
     const draft = readDraft();
     if (draft && draft.code) {
-      sqlEditor.value = draft.code;
-      const scripts = readSavedScripts();
-      if (draft.activeSavedId && scripts.some((s) => s.id === draft.activeSavedId)) {
-        activeSavedId = draft.activeSavedId;
-      }
+      const role = detectTabRole(draft.code);
+      const linkedId =
+        draft.activeSavedId && savedScriptsList.some((s) => s.id === draft.activeSavedId)
+          ? draft.activeSavedId
+          : null;
+      const linkedScript = linkedId ? savedScriptsList.find((s) => s.id === linkedId) : null;
+      const tab = {
+        id: makeTabId(),
+        name: linkedScript ? linkedScript.name : suggestTabName(draft.code, role),
+        code: draft.code,
+        role,
+        savedId: linkedId
+      };
+      workspaceTabs = [tab];
+      activeTabId = tab.id;
+      activeSavedId = linkedId;
+      sqlEditor.value = tab.code;
       if (autosaveHint) {
         autosaveHint.textContent = 'تم استرجاع آخر جلسة';
         autosaveHint.classList.remove('hidden');
       }
+    } else {
+      const blank = {
+        id: makeTabId(),
+        name: 'البناء الأساسي',
+        code: '',
+        role: 'schema',
+        savedId: null
+      };
+      workspaceTabs = [blank];
+      activeTabId = blank.id;
+      activeSavedId = null;
+      sqlEditor.value = '';
     }
   }
 
-  // Initial render
-  renderSavedScriptsList();
-  processEditorInput(true);
+  updateEditorPlaceholder();
+
+  if (initialPreset && PRESETS[initialPreset]) {
+    openScriptInWorkspace({
+      code: PRESETS[initialPreset],
+      name: PRESET_LABELS[initialPreset] || suggestTabName(PRESETS[initialPreset], 'schema'),
+      role: 'schema',
+      savedId: null,
+      reuseGenericEmpty: true
+    });
+  } else {
+    renderSavedScriptsList();
+    processEditorInput(true);
+  }
 })();
 

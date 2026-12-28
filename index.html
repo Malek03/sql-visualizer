@@ -38,10 +38,29 @@
           <span class="material-symbols-rounded caret">expand_more</span>
         </button>
         <div class="dropdown-menu" id="presetMenu">
+          <div class="dropdown-section-title">جداول الملزمة العملية (Oracle)</div>
           <button class="dropdown-item" data-preset="oracleLab">
-            <strong>جداول الملزمة العملية (EMP, DEPT, SALGRADE, ITEM)</strong>
-            <small>جميع جداول وبيانات ملزمة أوراكل جاهزة للتنفيذ</small>
+            <strong>كل جداول الملزمة معاً (4 جداول)</strong>
+            <small>EMP و DEPT و SALGRADE و ITEM في قاعدة oracle_lab</small>
           </button>
+          <button class="dropdown-item" data-preset="oracleDept">
+            <strong>1. جدول الإدارات (DEPT)</strong>
+            <small>deptno, dname, loc — بيانات الإدارات الـ 4</small>
+          </button>
+          <button class="dropdown-item" data-preset="oracleEmp">
+            <strong>2. جدول الموظفين (EMP)</strong>
+            <small>empno, ename, job, mgr, hiredate, sal, comm, deptno</small>
+          </button>
+          <button class="dropdown-item" data-preset="oracleSalgrade">
+            <strong>3. جدول درجات الرواتب (SALGRADE)</strong>
+            <small>grade, losal, hisal — فئات الرواتب الـ 5</small>
+          </button>
+          <button class="dropdown-item" data-preset="oracleItem">
+            <strong>4. جدول عناصر الطلبات (ITEM)</strong>
+            <small>order_id, item_id, product_id, actual_price, quantity, total</small>
+          </button>
+          <div class="dropdown-divider" role="separator"></div>
+          <div class="dropdown-section-title">أمثلة تعليمية إضافية</div>
           <button class="dropdown-item" data-preset="university">
             <strong>قاعدة بيانات + ربط الجداول (علاقات)</strong>
             <small>CREATE DATABASE + USE + أسهم FOREIGN KEY</small>
